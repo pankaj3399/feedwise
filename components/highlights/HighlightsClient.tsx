@@ -3,7 +3,15 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowRight, Highlighter, Search, Trash2, X } from "lucide-react";
-import type { Article, Collection, Highlight, Idea, UserState } from "@/lib/types";
+import type {
+  Article,
+  Collection,
+  Highlight,
+  HighlightSaveResult,
+  Idea,
+  NewHighlight,
+  UserState,
+} from "@/lib/types";
 import { categoryOf } from "@/lib/categories";
 import { cn, relativeDate } from "@/lib/utils";
 import { useUser } from "@/components/providers/UserProvider";
@@ -105,28 +113,75 @@ export function HighlightsClient({
     }).catch(() => toast({ title: "Couldn't sync that save", tone: "error" }));
   };
 
-  const addHighlight = async (text: string, note: string) => {
-    if (!reader) return;
+  const addHighlight = async (
+    ideaId: string,
+    input: NewHighlight,
+  ): Promise<HighlightSaveResult | null> => {
     try {
       const response = await fetch("/api/idea", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "highlight", ideaId: reader.id, text, note }),
+        body: JSON.stringify({ action: "highlight", ideaId, ...input }),
       });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || "Could not save highlight");
-      setItems((current) => [
-        { id: payload.id, ideaId: reader.id, text, note: note || null, createdAt: new Date().toISOString() },
-        ...current,
-      ]);
+      const payload = (await response.json()) as {
+        id?: string;
+        duplicate?: boolean;
+        extended?: boolean;
+        error?: string;
+      };
+      if (!response.ok || !payload.id) {
+        throw new Error(payload.error || "Could not save highlight");
+      }
+
+      const saved: Highlight = {
+        id: payload.id,
+        ideaId,
+        text: input.text,
+        note: input.note || null,
+        segments: input.segments,
+        createdAt: new Date().toISOString(),
+      };
+      setItems((current) => {
+        const existing = current.find((item) => item.id === saved.id);
+        if (existing) {
+          return current.map((item) =>
+            item.id === saved.id
+              ? {
+                  ...item,
+                  text: payload.extended ? saved.text : item.text,
+                  segments: payload.extended ? saved.segments : item.segments,
+                  note: input.note || item.note,
+                }
+              : item,
+          );
+        }
+        return [saved, ...current];
+      });
+
+      if (payload.duplicate) {
+        toast({
+          title: payload.extended ? "Highlight extended" : "Already highlighted",
+          description: payload.extended
+            ? "Your existing highlight now covers the longer passage."
+            : "That line is already in your highlights.",
+        });
+        return { id: payload.id, duplicate: true, extended: payload.extended };
+      }
+
       patchStats((current) => ({
         ...current,
         totalHighlights: current.totalHighlights + 1,
         xp: current.xp + 5,
       }));
       toast({ title: "Highlight saved", tone: "success" });
-    } catch {
-      toast({ title: "Couldn't save that highlight", tone: "error" });
+      return { id: payload.id, duplicate: false };
+    } catch (error) {
+      toast({
+        title: "Couldn't save that highlight",
+        description: error instanceof Error ? error.message : undefined,
+        tone: "error",
+      });
+      return null;
     }
   };
 

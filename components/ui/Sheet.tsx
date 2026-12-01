@@ -39,7 +39,7 @@ export function Sheet({
         onClick={onClose}
         className="animate-fade-in absolute inset-0 bg-black/70 backdrop-blur-sm"
       />
-      <div className="animate-sheet relative w-full max-w-[560px] rounded-t-[28px] border border-white/10 bg-[#121216] px-5 pb-8 pt-3 shadow-2xl shadow-black/60">
+      <div className="animate-sheet relative max-h-[88dvh] w-full max-w-[560px] overflow-y-auto overscroll-contain rounded-t-[28px] border border-white/10 bg-[#121216] px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl shadow-black/60">
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20" />
         <div className="mb-4 flex items-start gap-3">
           <div className="min-w-0 flex-1">

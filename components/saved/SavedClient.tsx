@@ -15,7 +15,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { Article, Collection, Idea, UserState } from "@/lib/types";
+import type {
+  Article,
+  Collection,
+  HighlightSaveResult,
+  Idea,
+  NewHighlight,
+  UserState,
+} from "@/lib/types";
 import { categoryOf } from "@/lib/categories";
 import { cn, readingTime } from "@/lib/utils";
 import { useUser } from "@/components/providers/UserProvider";
@@ -259,15 +266,49 @@ export function SavedClient({
     }
   };
 
-  const addHighlight = (text: string, note: string) => {
-    if (!reader) return;
-    patchStats((current) => ({ ...current, totalHighlights: current.totalHighlights + 1, xp: current.xp + 5 }));
-    toast({ title: "Highlight saved", description: "Saved → Highlights.", tone: "success" });
-    fetch("/api/idea", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "highlight", ideaId: reader.id, text, note }),
-    }).catch(() => toast({ title: "Couldn't save that highlight", tone: "error" }));
+  const addHighlight = async (
+    ideaId: string,
+    input: NewHighlight,
+  ): Promise<HighlightSaveResult | null> => {
+    try {
+      const response = await fetch("/api/idea", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "highlight", ideaId, ...input }),
+      });
+      const payload = (await response.json()) as {
+        id?: string;
+        duplicate?: boolean;
+        extended?: boolean;
+        error?: string;
+      };
+      if (!response.ok || !payload.id) {
+        throw new Error(payload.error || "Could not save highlight");
+      }
+      if (payload.duplicate) {
+        toast({
+          title: payload.extended ? "Highlight extended" : "Already highlighted",
+          description: payload.extended
+            ? "Your existing highlight now covers the longer passage."
+            : "That line is already in your highlights.",
+        });
+        return { id: payload.id, duplicate: true, extended: payload.extended };
+      }
+      patchStats((current) => ({
+        ...current,
+        totalHighlights: current.totalHighlights + 1,
+        xp: current.xp + 5,
+      }));
+      toast({ title: "Highlight saved", description: "Saved → Highlights.", tone: "success" });
+      return { id: payload.id, duplicate: false };
+    } catch (error) {
+      toast({
+        title: "Couldn't save that highlight",
+        description: error instanceof Error ? error.message : undefined,
+        tone: "error",
+      });
+      return null;
+    }
   };
 
   const shareIdea = async (idea: Idea, article: Article) => {

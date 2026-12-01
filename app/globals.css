@@ -39,6 +39,20 @@
     background: rgba(216, 255, 95, 0.28);
     color: #fff;
   }
+  .fw-highlight {
+    background: rgba(216, 255, 95, 0.2);
+    color: inherit;
+    border-radius: 3px;
+    padding: 0.06em 0;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .fw-highlight:is(a, a *) {
+    background: rgba(216, 255, 95, 0.24);
+    text-decoration: underline;
+    text-decoration-color: rgba(216, 255, 95, 0.6);
+    text-underline-offset: 2px;
+  }
   input,
   textarea {
     font-family: inherit;

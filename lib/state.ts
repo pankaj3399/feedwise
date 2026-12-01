@@ -3,6 +3,7 @@ import { query } from "./db";
 import { feedData, allIdeas, quizBank } from "./content";
 import { categoryOf, CATEGORIES } from "./categories";
 import type { Collection, Highlight, Mastery, Stats, User, UserState } from "./types";
+import { parseHighlightSegments } from "./highlight";
 import { addDays, dayLabel, todayIn } from "./utils";
 
 export async function getUserState(userId: string): Promise<UserState> {
@@ -150,8 +151,15 @@ export async function getStats(user: User): Promise<Stats> {
 }
 
 export async function getHighlights(userId: string): Promise<Highlight[]> {
-  const rows = await query<{ id: string; idea_id: string; text: string; note: string | null; created_at: string }>(
-    "SELECT id, idea_id, text, note, created_at FROM highlights WHERE user_id = $1 ORDER BY created_at DESC LIMIT 300",
+  const rows = await query<{
+    id: string;
+    idea_id: string;
+    text: string;
+    note: string | null;
+    segments: unknown;
+    created_at: string;
+  }>(
+    "SELECT id, idea_id, text, note, segments, created_at FROM highlights WHERE user_id = $1 ORDER BY created_at DESC LIMIT 300",
     [userId],
   );
   return rows.map((r) => ({
@@ -159,6 +167,7 @@ export async function getHighlights(userId: string): Promise<Highlight[]> {
     ideaId: r.idea_id,
     text: r.text,
     note: r.note,
+    segments: parseHighlightSegments(r.segments),
     createdAt: new Date(r.created_at).toISOString(),
   }));
 }

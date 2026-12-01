@@ -17,7 +17,7 @@ Feedwise is a small, installable reading app that replaces the reflex scroll wit
 - **XP, levels and topic mastery** across five topics: distributed systems, algorithms, systems internals, AI systems and career growth.
 - **Daily recall quiz** (6 questions a day) plus inline quiz cards inside the feed. Questions are generated from numbers and inline code in the essays.
 - **Saved ideas and liked ideas**, with custom collections.
-- **Highlights and notes** created by selecting text in the reader.
+- **Highlights and notes** created by selecting text in the reader, painted back into the passage, and de-duplicated by text.
 - **Installable PWA** with a service worker, offline shell, cached content bundle and install prompts.
 - **KaTeX-rendered math** where the essays used real math, and monospace chips for identifiers.
 
@@ -131,7 +131,7 @@ scripts/            scraper, concept merger, content builder, quiz builder, icon
 - `idea_state` — one row per user/idea with `liked`, `saved`, `read_count`
 - `reads` — one row per read event with a local `day` string for streaks
 - `collections`, `collection_items`
-- `highlights` — selected text plus an optional note
+- `highlights` — selected text, optional note, and the block anchors used to paint it back
 - `quiz_attempts` — per question, per day; XP is only awarded the first time a question is answered correctly
 
 XP is derived, not stored: reads × 10 + likes × 2 + saves × 3 + distinct correct quizzes × 15 + highlights × 5 + goal-days × 25. Levels follow `floor(sqrt(xp / 120)) + 1`.

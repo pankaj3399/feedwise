@@ -151,12 +151,30 @@ export type Stats = {
   mastery: Mastery[];
 };
 
+/** A highlight, split into the rendered blocks it covered when it was made. */
+export type HighlightSegment = { block: number; text: string };
+
 export type Highlight = {
   id: string;
   ideaId: string;
   text: string;
   note: string | null;
+  /** Null for highlights saved before segments were recorded. */
+  segments: HighlightSegment[] | null;
   createdAt: string;
+};
+
+export type NewHighlight = {
+  text: string;
+  note: string;
+  segments: HighlightSegment[];
+};
+
+export type HighlightSaveResult = {
+  id: string;
+  duplicate: boolean;
+  /** The re-selection contained an existing highlight, which was grown. */
+  extended?: boolean;
 };
 
 export type FeedMode = "for-you" | "following" | string;

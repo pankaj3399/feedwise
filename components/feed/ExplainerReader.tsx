@@ -1,12 +1,21 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Layers } from "lucide-react";
-import type { Article, Idea } from "@/lib/types";
+import type {
+  Article,
+  Highlight,
+  HighlightSaveResult,
+  Idea,
+  NewHighlight,
+} from "@/lib/types";
 import { categoryOf } from "@/lib/categories";
 import { insightTypeOf } from "@/lib/insightTypes";
 import { cn, readingTime, relativeDate } from "@/lib/utils";
-import { Blocks } from "./Blocks";
+import { groupHighlightsByIdea } from "@/lib/highlight";
+import { HighlightableContent } from "@/components/highlights/HighlightableContent";
+
+const EMPTY_HIGHLIGHTS: Highlight[] = [];
 
 export function ExplainerReader({
   article,
@@ -14,12 +23,14 @@ export function ExplainerReader({
   onClose,
   onOpenCard,
   onSource,
+  onHighlight,
 }: {
   article: Article;
   ideas: Idea[];
   onClose: () => void;
   onOpenCard: (idea: Idea) => void;
   onSource: () => void;
+  onHighlight: (ideaId: string, highlight: NewHighlight) => Promise<HighlightSaveResult | null>;
 }) {
   const category = categoryOf(article.category);
   const ordered = useMemo(
@@ -27,6 +38,68 @@ export function ExplainerReader({
     [ideas],
   );
   const totalWords = ordered.reduce((n, idea) => n + idea.words, 0);
+
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const byIdea = useMemo(() => groupHighlightsByIdea(highlights), [highlights]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/highlight?article=${encodeURIComponent(article.slug)}`)
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return (await response.json()) as { highlights?: Highlight[] };
+      })
+      .then((payload) => {
+        if (cancelled || !payload?.highlights) return;
+        const fetched = payload.highlights;
+        setHighlights((current) => {
+          const byId = new Map(fetched.map((item) => [item.id, item]));
+          for (const item of current) if (!byId.has(item.id)) byId.set(item.id, item);
+          return [...byId.values()];
+        });
+      })
+      .catch(() => {
+        /* Painting is progressive: the explainer still reads without marks. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [article.slug]);
+
+  const saveHighlight = useCallback(
+    async (ideaId: string, input: NewHighlight): Promise<HighlightSaveResult | null> => {
+      const result = await onHighlight(ideaId, input);
+      if (result) {
+        setHighlights((current) => {
+          if (current.some((item) => item.id === result.id)) {
+            return current.map((item) =>
+              item.id === result.id
+                ? {
+                    ...item,
+                    text: result.extended ? input.text : item.text,
+                    segments: result.extended ? input.segments : item.segments,
+                    note: input.note || item.note,
+                  }
+                : item,
+            );
+          }
+          return [
+            ...current,
+            {
+              id: result.id,
+              ideaId,
+              text: input.text,
+              note: input.note || null,
+              segments: input.segments,
+              createdAt: new Date().toISOString(),
+            },
+          ];
+        });
+      }
+      return result;
+    },
+    [onHighlight],
+  );
 
   useEffect(() => {
     const previous = document.body.style.overflow;
@@ -153,9 +226,14 @@ export function ExplainerReader({
                     </p>
                   ) : null}
 
-                  <div className="mt-5 select-text">
-                    <Blocks blocks={idea.blocks} variant={isAction ? "action" : "default"} />
-                  </div>
+                  <HighlightableContent
+                    className="mt-5"
+                    blocks={idea.blocks}
+                    variant={isAction ? "action" : "default"}
+                    highlights={byIdea.get(idea.id) ?? EMPTY_HIGHLIGHTS}
+                    onSave={(highlight) => saveHighlight(idea.id, highlight)}
+                    pillClassName="bottom-[calc(2rem+env(safe-area-inset-bottom))]"
+                  />
 
                   {idea.type === "primer" && idea.terms?.length ? (
                     <div className="mt-6">

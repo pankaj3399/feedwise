@@ -50,8 +50,21 @@ const STATEMENTS = [
     idea_id TEXT NOT NULL,
     text TEXT NOT NULL,
     note TEXT,
+    segments JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
+  // Existing databases predate segment anchoring; add it in place.
+  `ALTER TABLE highlights ADD COLUMN IF NOT EXISTS segments JSONB`,
+  // Collapse duplicates created before de-duping existed, newest wins.
+  `DELETE FROM highlights a USING highlights b
+     WHERE a.ctid < b.ctid
+       AND a.user_id = b.user_id
+       AND a.idea_id = b.idea_id
+       AND a.text = b.text`,
+  // md5 keeps the unique index well under Postgres' btree row-size limit.
+  `CREATE UNIQUE INDEX IF NOT EXISTS highlights_user_idea_text
+     ON highlights (user_id, idea_id, md5(text))`,
+  `CREATE INDEX IF NOT EXISTS highlights_user_idea ON highlights (user_id, idea_id)`,
   `CREATE TABLE IF NOT EXISTS reads (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

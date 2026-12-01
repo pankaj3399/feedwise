@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -8,17 +8,23 @@ import {
   BookOpen,
   FolderPlus,
   Heart,
-  Highlighter,
   Layers,
   List,
   Share2,
   X,
 } from "lucide-react";
-import type { Article, GlossaryTerm, Idea } from "@/lib/types";
+import type {
+  Article,
+  GlossaryTerm,
+  Highlight,
+  HighlightSaveResult,
+  Idea,
+  NewHighlight,
+} from "@/lib/types";
 import { categoryOf } from "@/lib/categories";
 import { insightTypeOf } from "@/lib/insightTypes";
 import { readingTime, relativeDate } from "@/lib/utils";
-import { Blocks } from "./Blocks";
+import { HighlightableContent } from "@/components/highlights/HighlightableContent";
 import { Sheet } from "@/components/ui/Sheet";
 import { cn } from "@/lib/utils";
 
@@ -54,14 +60,12 @@ export function IdeaReader({
   onSource: () => void;
   onShare: () => void;
   onAddToCollection: () => void;
-  onHighlight: (text: string, note: string) => void;
+  onHighlight: (ideaId: string, highlight: NewHighlight) => Promise<HighlightSaveResult | null>;
   onOpenRelated: (idea: Idea) => void;
 }) {
   const category = categoryOf(article.category);
   const insightType = insightTypeOf(idea.type);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [noteOpen, setNoteOpen] = useState(false);
-  const [note, setNote] = useState("");
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [termsOpen, setTermsOpen] = useState(false);
   const [seriesOpen, setSeriesOpen] = useState(false);
 
@@ -74,21 +78,64 @@ export function IdeaReader({
   }, []);
 
   useEffect(() => {
-    setSelected(null);
-    setNote("");
-    setNoteOpen(false);
+    let cancelled = false;
+    setHighlights([]);
+    fetch(`/api/highlight?ideaId=${encodeURIComponent(idea.id)}`)
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return (await response.json()) as { highlights?: Highlight[] };
+      })
+      .then((payload) => {
+        if (cancelled || !payload?.highlights) return;
+        const fetched = payload.highlights;
+        setHighlights((current) => {
+          const byId = new Map(fetched.map((item) => [item.id, item]));
+          for (const item of current) if (!byId.has(item.id)) byId.set(item.id, item);
+          return [...byId.values()];
+        });
+      })
+      .catch(() => {
+        /* Painting is progressive: the reader still works without saved marks. */
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [idea.id]);
 
-  function captureSelection() {
-    window.setTimeout(() => {
-      const text = window.getSelection()?.toString().trim() ?? "";
-      if (text.length < 8 || text.length > 800) {
-        setSelected(null);
-        return;
+  const saveHighlight = useCallback(
+    async (input: NewHighlight): Promise<HighlightSaveResult | null> => {
+      const result = await onHighlight(idea.id, input);
+      if (result) {
+        setHighlights((current) => {
+          if (current.some((item) => item.id === result.id)) {
+            return current.map((item) =>
+              item.id === result.id
+                ? {
+                    ...item,
+                    text: result.extended ? input.text : item.text,
+                    segments: result.extended ? input.segments : item.segments,
+                    note: input.note || item.note,
+                  }
+                : item,
+            );
+          }
+          return [
+            ...current,
+            {
+              id: result.id,
+              ideaId: idea.id,
+              text: input.text,
+              note: input.note || null,
+              segments: input.segments,
+              createdAt: new Date().toISOString(),
+            },
+          ];
+        });
       }
-      setSelected(text.replace(/\s+/g, " "));
-    }, 120);
-  }
+      return result;
+    },
+    [idea.id, onHighlight],
+  );
 
   return (
     <div className="fixed inset-0 z-[100] flex flex-col bg-ink">
@@ -218,16 +265,14 @@ export function IdeaReader({
             </p>
           ) : null}
 
-          <div
-            className="mt-6 select-text"
-            onMouseUp={captureSelection}
-            onTouchEnd={captureSelection}
-          >
-            <Blocks
-              blocks={idea.blocks}
-              variant={idea.type === "action" ? "action" : "default"}
-            />
-          </div>
+          <HighlightableContent
+            className="mt-6"
+            blocks={idea.blocks}
+            variant={idea.type === "action" ? "action" : "default"}
+            highlights={highlights}
+            onSave={saveHighlight}
+            pillClassName="bottom-[88px]"
+          />
 
           {idea.type === "primer" && idea.terms?.length ? (
             <section className="mt-7">
@@ -374,15 +419,6 @@ export function IdeaReader({
         </div>
       </div>
 
-      {selected ? (
-        <button
-          onClick={() => setNoteOpen(true)}
-          className="animate-rise fixed bottom-[88px] left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-lime px-4 py-2.5 text-[12px] font-semibold text-ink shadow-2xl shadow-black/40"
-        >
-          <Highlighter size={14} /> Highlight selection
-        </button>
-      ) : null}
-
       <div className="z-20 flex shrink-0 items-center gap-1 border-t border-white/[0.06] bg-ink/95 px-3 pb-safe pt-2 backdrop-blur-xl">
         <button
           onClick={onLike}
@@ -426,37 +462,6 @@ export function IdeaReader({
           <span className="text-[9px]">Original</span>
         </button>
       </div>
-
-      <Sheet
-        open={noteOpen}
-        onClose={() => setNoteOpen(false)}
-        title="Save a highlight"
-        description="Keep the line that made you stop scrolling."
-      >
-        <blockquote className="max-h-32 overflow-y-auto rounded-xl border-l-2 border-lime/60 bg-white/[0.03] px-4 py-3 font-serif text-[17px] italic leading-snug text-cream/90">
-          {selected}
-        </blockquote>
-        <textarea
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-          placeholder="Add a thought, a question, or why it matters…"
-          rows={3}
-          className="mt-3 w-full resize-none rounded-xl border border-white/10 bg-black/25 px-3.5 py-3 text-[13px] text-cream outline-none placeholder:text-muted/60 focus:border-lime/40"
-        />
-        <button
-          onClick={() => {
-            if (!selected) return;
-            onHighlight(selected, note.trim());
-            setNoteOpen(false);
-            setSelected(null);
-            setNote("");
-            window.getSelection()?.removeAllRanges();
-          }}
-          className="tap mt-3 w-full rounded-xl bg-lime py-3 text-[13px] font-semibold text-ink"
-        >
-          Save highlight
-        </button>
-      </Sheet>
 
       <Sheet
         open={termsOpen}

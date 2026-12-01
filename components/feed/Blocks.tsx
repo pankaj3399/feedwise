@@ -12,11 +12,13 @@ export function Blocks({
   preview = false,
   className,
   variant = "default",
+  rootRef,
 }: {
   blocks: Block[];
   preview?: boolean;
   className?: string;
   variant?: "default" | "action";
+  rootRef?: React.Ref<HTMLDivElement>;
 }) {
   const shown = preview
     ? blocks.filter((block) => block.type !== "code").slice(0, 3)
@@ -35,7 +37,7 @@ export function Blocks({
   }
 
   return (
-    <div className={cn("space-y-3.5 text-[15px] leading-[1.72] text-cream/75", className)}>
+    <div ref={rootRef} className={cn("space-y-3.5 text-[15px] leading-[1.72] text-cream/75", className)}>
       {shown.map((block, index) => {
         if (block.type === "p") {
           return (
