@@ -1,0 +1,268 @@
+{
+  "id": "replication",
+  "title": "Replication: keeping copies in sync",
+  "summary": "Why databases keep copies, and every problem that follows from it: lag, lost writes, stale reads, conflicts and quorums.",
+  "category": "distributed-systems",
+  "cards": [
+    {
+      "article": "master-replica-replication",
+      "section": "Handling Writes",
+      "anchor": "handling-writes",
+      "type": "concept",
+      "title": "Why do databases let only one computer accept saves?",
+      "takeaway": "This is the starting point of everything else in this track. You'll meet it the first time you add a read replica.",
+      "body": [
+        "Big apps keep copies of their data on several computers, so that many people can read at once. But if every copy accepted changes, two computers could change the same thing in different ways, and nobody would know which one is right.",
+        "So one computer is made the **boss** (the primary or master). Every save goes to the boss, which keeps a list of changes in order (the **replication log**). The other computers are **helpers** (replicas). They read that list and copy each change. Helpers are always a little behind the boss; that delay is called **replication lag**."
+      ],
+      "example": "With 1 boss and 3 helpers, all 4 computers can answer reads, so you can serve about 4 times as many readers. But all saves still go to the one boss. If most of your traffic is reading, that's great. If half of it is saving, adding helpers barely helps.",
+      "misconception": "\"More helpers means the database can take more saves.\" It can't: every save still goes through the one boss, and every helper has to copy every save too.",
+      "quiz": {
+        "question": "The boss computer is overloaded with saves. What happens if you add one more helper?",
+        "options": [
+          "Nothing for saves: every save still goes through the boss",
+          "Saves get about 20% faster, as the helper takes a share",
+          "The new helper takes saves when the boss is too busy",
+          "The boss gets lighter, as helpers do its copying work"
+        ],
+        "answer": 0,
+        "explanation": "Only the boss accepts saves. Helpers let more people read; they don't take saves off the boss."
+      }
+    },
+    {
+      "article": "replication-strategies",
+      "section": "Semi-synchronous Replication",
+      "anchor": "semi-synchronous-replication",
+      "type": "tradeoff",
+      "title": "Should the database say \"Saved!\" before its helpers have a copy?",
+      "takeaway": "This one setting decides whether a crash can lose saves, or whether one slow helper can freeze every save.",
+      "body": [
+        "When you save, the boss can wait for helpers to copy it before saying \"Saved!\", or not. There are three choices. **Synchronous**: wait for every helper. Nothing confirmed is ever lost, but each save is as slow as the slowest helper, and if one helper breaks, all saves stop.",
+        "**Asynchronous**: say \"Saved!\" right away and let helpers copy later. It's fast and it's what most databases do by default, but if the boss crashes first, saves it already confirmed can be lost. **Semi-synchronous**: wait for just one helper (or a few). Each confirmed save exists on two computers, and one slow helper can't freeze everything."
+      ],
+      "example": "The boss has 3 helpers. Two are nearby and reply in 1–2 ms; one is in another country and takes 40 ms. Waiting for all of them makes every save take at least 40 ms. Waiting for none is fastest, but anything saved in the last moment before a crash can vanish. Waiting for just one nearby helper adds about 1 ms and keeps every confirmed save on two computers.",
+      "misconception": "\"Not waiting for helpers only means people sometimes see slightly old data.\" It can also mean losing saves the user was told were safe, which is the next card.",
+      "quiz": {
+        "question": "The boss waits for all 3 helpers before saying \"Saved!\". One helper's disk breaks. What happens to new saves?",
+        "options": [
+          "They get stuck until that helper is fixed or taken out of the waiting list",
+          "They carry on as normal, and the broken helper catches up later on",
+          "They carry on at about two-thirds of the speed, using the other two",
+          "The boss notices and hands its job over to one of the working helpers"
+        ],
+        "answer": 0,
+        "explanation": "If the boss must hear from every helper, one silent helper means no save can ever finish. That's why semi-synchronous waits for only some helpers."
+      }
+    },
+    {
+      "article": "replication-formats",
+      "section": "Replication Formats",
+      "anchor": "replication-formats",
+      "type": "tradeoff",
+      "title": "Should helpers redo your command, or just copy the result?",
+      "takeaway": "Get this wrong and a command that uses the current time or a random number quietly gives each copy different data.",
+      "body": [
+        "The boss can tell helpers about a change in two ways. It can send the **command** itself (\"mark all of user 42's tasks as done\") and let each helper run it again. That's short (one line, however many rows change) and easy to read later. This is **statement-based** replication.",
+        "But running a command again doesn't always give the same answer. Things like the current time (`NOW()`) or a random value (`RAND()`, `UUID()`) come out different on the helper. The other way, **row-based** replication, sends the finished result of every row that changed. Helpers just copy values, so they always match, but one command that changes 5,000 rows becomes 5,000 entries."
+      ],
+      "example": "The command `UPDATE tasks SET status='done', done_at=NOW() WHERE user_id=42` changes 5 tasks. Sending the command means 1 entry, but each helper runs it a bit later, so `done_at` gets a different time on every copy. Sending the results means 5 entries, each with the exact time the boss wrote.",
+      "misconception": "\"Sending commands is always wrong.\" It's fine, and much smaller, when the command gives the same answer every time. MySQL sends rows by default, but it also has a MIXED mode that sends commands and switches to rows only for risky ones.",
+      "quiz": {
+        "question": "Which command is safe for a helper to run again and get the same result?",
+        "options": [
+          "`UPDATE accounts SET balance = balance - 100 WHERE id = 7`",
+          "`INSERT INTO sessions (id, user_id) VALUES (UUID(), 42)`",
+          "`UPDATE jobs SET started_at = NOW(), status = 'running' WHERE id = 3`",
+          "`DELETE FROM queue WHERE topic = 'mail' ORDER BY RAND() LIMIT 1`"
+        ],
+        "answer": 0,
+        "explanation": "Taking 100 from the same balance gives the same answer everywhere. The others use a random ID, the current time or a random pick, which come out different on the helper."
+      }
+    },
+    {
+      "article": "handling-outages-master-replica",
+      "section": "The Big Challenge",
+      "anchor": "the-big-challenge",
+      "type": "failure",
+      "title": "Why can a save disappear after the main database crashes?",
+      "takeaway": "The database told you \"Saved!\", and the save still vanished. This is how that happens.",
+      "body": [
+        "One computer is the **boss** (the primary): every save goes to it. The others are **helpers** (replicas) that copy the boss, always a moment behind. Usually the boss says \"Saved!\" as soon as it has your data, before the helpers have copied it.",
+        "If the boss crashes in that moment, a helper is made the new boss so the app keeps working. But that helper never got your save, so the save is gone, even though you were told it worked. Worse, if the old boss comes back still thinking it's in charge, two bosses accept saves at once (**split brain**)."
+      ],
+      "how": "Keep one special helper (a standby) that must copy every save before the boss is allowed to say \"Saved!\". It serves no traffic, it just waits. When the boss crashes, this standby takes over, so nothing you were told was saved is ever lost. Managed databases such as cloud-hosted Postgres and MySQL work this way.",
+      "example": "The boss says \"Saved!\" to saves #1000 to #1012, then crashes. The furthest-ahead helper has only copied up to #1005. It becomes the new boss, and saves #1006 to #1012 are gone, even though all 7 users saw \"Saved!\".",
+      "misconception": "\"Switch to a new boss as fast as possible.\" If you switch too eagerly, you may replace a boss that was only slow for a second, not dead. Then the old boss wakes up and you have two bosses. Waiting a little longer to be sure is often safer.",
+      "reference": {
+        "title": "Failure Detection",
+        "url": "https://en.wikipedia.org/wiki/Failure_detector"
+      },
+      "quiz": {
+        "question": "One special helper must copy every save before the boss says \"Saved!\". When the boss crashes, why should that helper take over, not another one?",
+        "options": [
+          "It's the only helper sure to have every save users were told about",
+          "It has the most recent data in memory, so it takes over faster",
+          "The other helpers are busy answering reads and can't switch jobs",
+          "Only helpers that aren't answering reads are allowed to be boss"
+        ],
+        "answer": 0,
+        "explanation": "The boss only says \"Saved!\" after this helper has the save. The other helpers copy later, so even the most up-to-date one may be missing saves."
+      }
+    },
+    {
+      "article": "read-your-write-consistency",
+      "section": "Implementing Read-your-write consistency",
+      "anchor": "implementing-read-your-write-consistency",
+      "type": "pattern",
+      "title": "Why does my change disappear when I refresh the page?",
+      "takeaway": "You'll see this as soon as your app reads from helpers: someone saves a change, refreshes, and it isn't there.",
+      "body": [
+        "Your save went to the boss. Your refresh was answered by a helper that hasn't copied it yet, so you see the old version and think your save failed.",
+        "The fix doesn't need everyone to see the change instantly. It only needs **you** to see your own changes. This is called **read-your-writes** consistency. Other people can see the old version for a moment and nobody notices, so you only have to send the right reads to the boss, not all of them."
+      ],
+      "how": "Three ways, from simplest to cheapest. (1) After someone saves, send all their reads to the boss for a few minutes. Simple, but if lots of people save, the boss gets swamped. (2) Send only the reads that would show their change (like the post they just edited) to the boss. (3) Ask a helper first, and ask the boss only if the helper says \"not found\".",
+      "example": "You edit post 812, and helpers are 0.8 seconds behind. You refresh 0.3 seconds later, a helper answers, and you see your old text. With option 2, for the next 10 minutes, your requests for post 812 go to the boss; your feed and everything else still come from helpers.",
+      "misconception": "\"Option 3 fixes everything.\" It only helps with new things. If you edited something, the helper still has the old version, so it doesn't say \"not found\". It returns the old text and nobody asks the boss.",
+      "quiz": {
+        "question": "Your app asks a helper first and asks the boss only if the helper says \"not found\". Which problem can still happen?",
+        "options": [
+          "You edit your bio, refresh, and still see the old bio",
+          "You create a new post, refresh, and get \"not found\"",
+          "A friend sees your old bio for a second or two",
+          "The boss gets flooded because every read goes to it"
+        ],
+        "answer": 0,
+        "explanation": "The helper has your old bio, so it doesn't say \"not found\" and the boss is never asked. A friend seeing the old bio is fine: the promise is only about your own changes."
+      }
+    },
+    {
+      "article": "monotonic-reads",
+      "section": "Monotonic Reads",
+      "anchor": "monotonic-reads",
+      "type": "failure",
+      "title": "How can refreshing a page show something going backwards?",
+      "takeaway": "You'll see this when reads are spread across helpers: a like count goes 42, 41, 42, or a comment vanishes and comes back.",
+      "body": [
+        "Each helper copies changes in order, so on its own it only ever moves forward. The trouble comes from being bounced between helpers that are behind by different amounts. One refresh lands on a helper that's nearly caught up, the next lands on one that's further behind, and the page seems to go back in time.",
+        "The promise you want is called **monotonic reads**: once you've seen something, you never see an older version of it. The simple fix is to always send the same person to the same helper, for example by picking the helper from their user ID, instead of choosing one at random each time."
+      ],
+      "example": "A post has 41 likes on helper A and 42 on helper B. Bounced at random, you see 42, 41, 42, 41 until A catches up. Always sent to helper A, you see 41, 41, 42. That's maybe a little out of date, but it never goes backwards.",
+      "misconception": "\"Sticking to one helper also means I'll see my own changes.\" It doesn't: your helper can still be behind your latest save. Sticking stops time going backwards; it doesn't show you your own save sooner. That needed the fix from the previous card.",
+      "quiz": {
+        "question": "You always send each user to the same helper. What have you fixed?",
+        "options": [
+          "Pages never go backwards, but users may not see their own saves",
+          "Users see their own saves, but pages can still go backwards",
+          "Pages never go backwards, and users always see their own saves",
+          "Every user always sees the newest data, exactly like the boss"
+        ],
+        "answer": 0,
+        "explanation": "One helper only moves forward, so nothing goes backwards. But that helper can still be behind the user's latest save."
+      }
+    },
+    {
+      "article": "multi-master-replication",
+      "section": "Why do we need a Multi-Master setup?",
+      "anchor": "why-do-we-need-a-multi-master-setup",
+      "type": "tradeoff",
+      "title": "When is it worth having more than one boss?",
+      "takeaway": "You'll think about this when one boss can't keep up, users far away wait too long on every save, or you need to move to a new database without downtime.",
+      "body": [
+        "With **multi-master** replication, several computers are bosses: each accepts saves and passes them to the others a little later. It's worth the trouble when there are too many saves for one computer, when users are spread around the world (put a boss near each group, so if one breaks, the others keep going), or when you're switching to a new database and want both running side by side while you move over.",
+        "Some apps work this way by nature. In Google Docs, or an app that works offline, every person's device is its own little boss. The catch: because bosses share changes later, two of them can accept different changes to the same thing at the same time. That's a **conflict**, and it's what the next two cards are about."
+      ],
+      "example": "Users in Mumbai saving to one boss in the US wait about 200 ms for every save. A second boss in Mumbai makes their saves fast. But now, if the same profile is edited in Mumbai and in the US at the same moment, there are two different versions and someone has to decide which one stays.",
+      "misconception": "\"Two bosses disagreeing is always a bug.\" With a single boss, yes. In Google Docs or an offline app, everyone editing their own copy is the whole point; the work goes into merging the copies afterwards.",
+      "quiz": {
+        "question": "Which of these can having several bosses NOT solve?",
+        "options": [
+          "Making sure two people can never book the same seat",
+          "Taking more saves than a single computer can handle",
+          "Slow saves for users who live far from the boss",
+          "Keeping saves working while one of the bosses is down"
+        ],
+        "answer": 0,
+        "explanation": "Each boss says yes on its own and only tells the others later, so two bosses can both give away the same seat. A rule like \"one seat, one person\" needs a single place that decides."
+      }
+    },
+    {
+      "article": "conflict-detection",
+      "section": "Conflict Detection",
+      "anchor": "conflict-detection",
+      "type": "concept",
+      "title": "Why do two bosses find out they disagree only after both said \"Saved!\"?",
+      "takeaway": "By the time two bosses compare notes, both users have already been told their save worked, and there's no one left to tell about the problem.",
+      "body": [
+        "With one boss, saves go one at a time: the second waits for the first, so a clash is caught before anyone is told \"Saved!\". With several bosses, each one saves and says \"Saved!\" on its own. They only compare notes later, and that's when they discover a **conflict**, after both users were already told it worked.",
+        "Some conflicts are easy to fix. If each boss added a different book to the same shopping cart, just keep both books. Others can't be fixed: if two people were each told they got seat 14C, someone will be unhappy. Making the bosses check with each other before saying \"Saved!\" would catch it in time, but then they're waiting on each other and you lose the reason for having several."
+      ],
+      "example": "Your cart has books B1, B2 and B3 on both bosses. You add B4, and it goes to Boss 1. Then you add B5, and it goes to Boss 2 before they've talked. Now Boss 1 has B1–B4 and Boss 2 has B1–B3 plus B5. Picking one loses a book; keeping both (B1–B5) is right. Seat 14C confirmed to two people has no right answer.",
+      "misconception": "\"A conflict just means the same thing was changed twice.\" Changing something twice is normal if the second change happens after the first. It's only a conflict when neither change knew about the other, because they happened at the same time on different bosses.",
+      "quiz": {
+        "question": "Which clash between two bosses can be fixed automatically, without losing anything?",
+        "options": [
+          "Each boss added a different item to the same cart",
+          "Each boss confirmed the same seat to a different buyer",
+          "Each boss gave the same username to a different account",
+          "Each boss sold the very last item in stock to someone"
+        ],
+        "answer": 0,
+        "explanation": "Two carts can be combined. The others break a \"only one\" rule, and both people were already told yes."
+      }
+    },
+    {
+      "article": "conflict-resolution",
+      "section": "Conflict Avoidance",
+      "anchor": "conflict-avoidance",
+      "type": "pattern",
+      "title": "Two bosses disagree: whose change should win?",
+      "takeaway": "Every system with several bosses needs a rule for this, and the usual rule quietly throws away a change someone was told was saved.",
+      "body": [
+        "With one boss there's a clear order, so the last change wins. With several bosses you have to invent an order. You can give every change a number that keeps going up and keep the highest (hard to do across many computers). You can rank the bosses and let the higher-ranked boss win (easy, but it can keep the older change). Or you can keep every version and let your app's own logic merge them, either straight away or the next time someone reads it.",
+        "Every rule except merging throws away a change that someone was told was saved. The simplest fix, and the most common one, is to avoid the clash completely: always send changes for the same thing to the same boss. Then that thing has one boss and one order again."
+      ],
+      "example": "Boss 2 ranks higher than Boss 1. You change your name to \"Ana\" through Boss 2 at 10:00:00, then to \"Anna\" through Boss 1 at 10:00:05. The ranking rule keeps \"Ana\", your older change. If every user always uses the same boss (picked from their user ID), both changes go to one boss and \"Anna\" wins, as it should.",
+      "misconception": "\"Just keep the change with the latest time.\" Clocks on different computers are never exactly the same, so the \"latest\" time may not really be the latest change. And the losing change disappears without any error.",
+      "quiz": {
+        "question": "Which approach stops clashes from happening, instead of fixing them afterwards?",
+        "options": [
+          "Always send changes for the same thing to the same boss",
+          "Let the change from the highest-ranked boss always win",
+          "Keep whichever change has the biggest number attached",
+          "Spot the clash and sort it out the next time it's read"
+        ],
+        "answer": 0,
+        "explanation": "If one thing only ever goes to one boss, its changes happen one at a time and can't clash. The other options pick a winner after the clash has already happened."
+      }
+    },
+    {
+      "article": "leaderless-replication",
+      "section": "Generic Leaderless Replication",
+      "anchor": "generic-leaderless-replication",
+      "type": "concept",
+      "title": "How can a database with no boss still give you the newest data?",
+      "takeaway": "You'll meet this in databases like Cassandra, where you choose per request how many computers must agree.",
+      "body": [
+        "Here there's no boss at all. When you save, the change goes to every copy (say `n` of them), and it counts as saved once `w` of them say \"got it\". Each saved value carries a version number. When you read, you ask the copies, wait for `r` answers, and keep the one with the highest version number.",
+        "The trick: if `w + r` is bigger than `n`, the group that confirmed your save and the group that answers your read must share at least one computer, so at least one answer has the newest data. With 5 copies, `w = 3` and `r = 3`, everything keeps working even with 2 computers down. Copies that missed a change catch up by chatting with the others (**gossip**)."
+      ],
+      "example": "With 3 copies: `w = 2, r = 2` always overlaps and still works with 1 computer down. `w = 3, r = 1` makes reads fast, but if one computer is down, nothing can be saved. `w = 1, r = 1` is the fastest, but 1 + 1 isn't more than 3, so a read can easily miss the newest save.",
+      "misconception": "\"If `w + r > n`, I'll always get the newest data.\" Usually, but not always. A save that only reached some computers is reported as failed but isn't removed from them. Two saves at the same moment still clash. And during outages some databases write to stand-in computers, which breaks the overlap. Think \"almost always fresh\", not \"guaranteed\".",
+      "reference": {
+        "title": "Apache Cassandra",
+        "url": "https://cassandra.apache.org/_/index.html"
+      },
+      "quiz": {
+        "question": "There are 5 copies. Which setting makes sure every read includes at least one computer that has the newest save?",
+        "options": [
+          "`w = 3, r = 3`",
+          "`w = 2, r = 3`",
+          "`w = 4, r = 1`",
+          "`w = 1, r = 1`"
+        ],
+        "answer": 0,
+        "explanation": "You need `w + r` to be more than 5. Only 3 + 3 = 6 is. 2 + 3 and 4 + 1 make exactly 5, so the two groups might not share any computer."
+      }
+    }
+  ]
+}

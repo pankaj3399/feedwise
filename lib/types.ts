@@ -63,6 +63,20 @@ export type Idea = {
   reference?: { title: string; url: string } | null;
   /** Essay section the insight came from, when it has one. */
   section?: string | null;
+  /** A worked example with concrete numbers. */
+  example?: string | null;
+  /** The common wrong belief this card corrects. */
+  misconception?: string | null;
+  /** Learning track this card belongs to; `part`/`parts` give its step. */
+  track?: string | null;
+  trackTitle?: string | null;
+};
+
+export type Track = {
+  id: string;
+  title: string;
+  summary: string;
+  category: string;
 };
 
 export type Article = {
@@ -81,6 +95,7 @@ export type FeedData = {
   articles: Record<string, Article>;
   ideas: Idea[];
   arcs?: Record<string, EssayArc>;
+  tracks?: Track[];
 };
 
 export type Quiz = {
@@ -91,7 +106,7 @@ export type Quiz = {
   options: string[];
   answer: number;
   explanation: string;
-  kind: "number" | "code";
+  kind: "number" | "code" | "concept";
 };
 
 export type Collection = {

@@ -584,12 +584,16 @@ export function FeedClient({
     if (!reader) return [];
     const source = data?.ideas ?? initialIdeas;
     return source
-      .filter((idea) => idea.article === reader.article)
+      .filter((idea) =>
+        reader.track ? idea.track === reader.track : idea.article === reader.article,
+      )
       .sort((a, b) => a.part - b.part || a.id.localeCompare(b.id));
   }, [reader, data, initialIdeas]);
 
   const related = useMemo(() => {
     if (!reader) return [];
+    // In a track, point forward: the next steps, not a sample of the whole track.
+    if (reader.track) return series.filter((idea) => idea.part > reader.part).slice(0, 3);
     return series.filter((idea) => idea.id !== reader.id).slice(0, 4);
   }, [reader, series]);
 
@@ -739,17 +743,21 @@ export function FeedClient({
           liked={liked.has(reader.id)}
           saved={saved.has(reader.id)}
           related={related}
-          series={[]}
+          series={reader.track ? series : []}
           terms={[]}
           onClose={closeReader}
           onLike={() => toggleLike(reader.id)}
           onSave={() => toggleSave(reader)}
           onSource={() => openSource(reader, readerArticle)}
           onShare={() => shareIdea(reader, readerArticle)}
-          onReadExplainer={() => {
-            setReader(null);
-            openExplainer(reader);
-          }}
+          onReadExplainer={
+            reader.track
+              ? undefined
+              : () => {
+                  setReader(null);
+                  openExplainer(reader);
+                }
+          }
           onAddToCollection={() => setCollectionIdea(reader)}
           onHighlight={addHighlight}
           onOpenRelated={(idea) => setReader(idea)}

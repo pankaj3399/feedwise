@@ -275,6 +275,48 @@ for (const [slug, list] of Object.entries(byArticle)) {
   });
 }
 
+// Learning tracks bring their own conceptual questions ("why", "what happens
+// if"). They replace the cloze questions for the essays a track covers.
+{
+  const trackDir = path.join(DIR, "tracks");
+  let files = [];
+  try {
+    files = (await fs.readdir(trackDir)).filter((f) => f.endsWith(".json")).sort();
+  } catch {
+    // No tracks yet.
+  }
+  const covered = new Set();
+  const conceptual = [];
+  for (const file of files) {
+    const track = JSON.parse(await fs.readFile(path.join(trackDir, file), "utf8"));
+    for (const card of track.cards) {
+      covered.add(card.article);
+      if (!card.quiz) continue;
+      const id = `${card.article}-c1`;
+      const correct = card.quiz.options[card.quiz.answer];
+      const { options, answer } = shuffleOptions(
+        correct,
+        card.quiz.options.filter((_, i) => i !== card.quiz.answer),
+        id,
+      );
+      conceptual.push({
+        id,
+        ideaId: `${card.article}--track-1`,
+        article: card.article,
+        question: card.quiz.question,
+        options,
+        answer,
+        explanation: card.quiz.explanation,
+        kind: "concept",
+      });
+    }
+  }
+  for (let i = questions.length - 1; i >= 0; i--) {
+    if (covered.has(questions[i].article)) questions.splice(i, 1);
+  }
+  questions.push(...conceptual);
+}
+
 questions.sort((a, b) => (articles[b.article].date || "").localeCompare(articles[a.article].date || ""));
 
 await fs.writeFile(path.join(DIR, "quizzes.json"), JSON.stringify(questions));

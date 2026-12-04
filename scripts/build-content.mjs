@@ -22,6 +22,80 @@ for (const concept of concepts) {
   if (!conceptsByArticle.has(concept.article)) conceptsByArticle.set(concept.article, []);
   conceptsByArticle.get(concept.article).push(concept);
 }
+
+// Learning tracks: ordered, problem-first cards that replace an essay's
+// concept cards. One track file per topic in content/tracks/.
+const trackCardsByArticle = new Map();
+const tracks = [];
+{
+  const dir = path.join(OUT, "tracks");
+  let files = [];
+  try {
+    files = (await fs.readdir(dir)).filter((f) => f.endsWith(".json")).sort();
+  } catch {
+    // No tracks yet.
+  }
+  const trackErrors = [];
+  let trackLinks = {};
+  try {
+    trackLinks = JSON.parse(
+      await fs.readFile(path.join(import.meta.dirname, "..", ".cache", "concept-links.json"), "utf8"),
+    );
+  } catch {
+    // Without the link cache, references cannot be checked; keep going.
+  }
+  for (const file of files) {
+    const track = JSON.parse(await fs.readFile(path.join(dir, file), "utf8"));
+    tracks.push({ id: track.id, title: track.title, summary: track.summary, category: track.category });
+    const total = track.cards.length;
+    track.cards.forEach((card, index) => {
+      const where = `${track.id}/${index + 1}`;
+      if (!card.title || card.title.length > 90) trackErrors.push(`${where}: title missing or over 90 chars`);
+      if (!card.takeaway) trackErrors.push(`${where}: missing takeaway`);
+      if (!Array.isArray(card.body) || !card.body.length) trackErrors.push(`${where}: missing body`);
+      const q = card.quiz;
+      if (!q || q.options?.length !== 4 || !(q.answer >= 0 && q.answer < 4)) {
+        trackErrors.push(`${where}: quiz needs 4 options and a valid answer`);
+      }
+      if (trackCardsByArticle.has(card.article)) trackErrors.push(`${where}: essay already in a track`);
+      if (card.reference && Object.keys(trackLinks).length && !(trackLinks[card.article] ?? []).some((l) => l.url === card.reference.url)) {
+        trackErrors.push(`${where}: reference URL is not one the essay cites`);
+      }
+      const blocks = card.body.map((text) => ({ type: "p", text: text.replace(/\s+/g, " ").trim() }));
+      const previous = index > 0 ? track.cards[index - 1].title : null;
+      trackCardsByArticle.set(card.article, [
+        {
+          id: `${card.article}--track-1`,
+          article: card.article,
+          title: card.title,
+          type: card.type,
+          takeaway: card.takeaway,
+          section: card.section ?? null,
+          anchor: card.anchor ?? "",
+          part: index + 1,
+          parts: total,
+          lead: null,
+          blocks,
+          words: blocks.reduce((n, b) => n + b.text.split(/\s+/).length, 0),
+          kind: "insight",
+          how: card.how ?? null,
+          example: card.example ?? null,
+          misconception: card.misconception ?? null,
+          reference: card.reference ?? null,
+          track: track.id,
+          trackTitle: track.title,
+          context: previous
+            ? `Step ${index + 1} of ${total} in ${track.title}. Builds on: ${previous}`
+            : `Step 1 of ${total} in ${track.title}. Start here.`,
+        },
+      ]);
+    });
+  }
+  if (trackErrors.length) {
+    console.error(trackErrors.join("\n"));
+    process.exit(1);
+  }
+}
 try {
   Object.assign(arcs, JSON.parse(await fs.readFile(path.join(OUT, "arcs.json"), "utf8")));
 } catch {
@@ -731,6 +805,19 @@ for (const file of files.sort()) {
     blocks.push({ ...block, section, anchor });
   });
 
+  const trackCards = trackCardsByArticle.get(slug);
+  if (trackCards) {
+    ideas.push(...trackCards);
+    corpus[slug] = {
+      title,
+      date,
+      category: categorySlug,
+      categoryLabel,
+      blocks: blocks.filter((b) => b.type === "p" || b.type === "list"),
+    };
+    continue;
+  }
+
   const conceptCards = conceptsByArticle.get(slug);
   let articleIdeas = conceptCards?.length
     ? conceptCards
@@ -806,6 +893,7 @@ const out = {
   generatedAt: new Date().toISOString(),
   articles,
   ideas,
+  ...(tracks.length ? { tracks } : {}),
   ...(concepts.length ? {} : { arcs }),
 };
 await fs.mkdir(path.join(import.meta.dirname, "..", "public", "data"), { recursive: true });

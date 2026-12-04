@@ -352,7 +352,11 @@ export function QuizClient({
                         current.kind === "code" && !isMathSnippet(option) && "font-mono text-[12px]",
                       )}
                     >
-                      <InlineSnippet text={option} mono={current.kind === "code"} />
+                      {current.kind === "concept" ? (
+                        <RichText text={option} />
+                      ) : (
+                        <InlineSnippet text={option} mono={current.kind === "code"} />
+                      )}
                     </span>
                   </button>
                 );

@@ -94,7 +94,9 @@ export function QuizCard({
               >
                 {revealed && isAnswer ? <Check size={12} /> : revealed && isSelected ? <X size={12} /> : LETTERS[index]}
               </span>
-              <span className="min-w-0 flex-1 break-words"><InlineSnippet text={option} mono /></span>
+              <span className="min-w-0 flex-1 break-words">
+                {quiz.kind === "concept" ? <RichText text={option} /> : <InlineSnippet text={option} mono />}
+              </span>
             </button>
           );
         })}

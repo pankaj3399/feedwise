@@ -26,6 +26,7 @@ import { insightTypeOf } from "@/lib/insightTypes";
 import { readingTime, relativeDate } from "@/lib/utils";
 import { HighlightableContent } from "@/components/highlights/HighlightableContent";
 import { Sheet } from "@/components/ui/Sheet";
+import { RichText } from "@/components/content/RichText";
 import { cn } from "@/lib/utils";
 
 export function IdeaReader({
@@ -316,6 +317,17 @@ export function IdeaReader({
             </section>
           ) : null}
 
+          {idea.example ? (
+            <section className="mt-7 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-lime/80">
+                Worked example
+              </p>
+              <p className="mt-2 text-[13.5px] leading-relaxed text-cream/75">
+                <RichText text={idea.example} />
+              </p>
+            </section>
+          ) : null}
+
           {idea.how ? (
             <section className="mt-7 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4">
               <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-lime/80">
@@ -325,7 +337,20 @@ export function IdeaReader({
                     ? "How to do it"
                     : "How to apply it"}
               </p>
-              <p className="mt-2 text-[13.5px] leading-relaxed text-cream/75">{idea.how}</p>
+              <p className="mt-2 text-[13.5px] leading-relaxed text-cream/75">
+                <RichText text={idea.how} />
+              </p>
+            </section>
+          ) : null}
+
+          {idea.misconception ? (
+            <section className="mt-7 rounded-2xl border border-rose-400/20 bg-rose-400/[0.04] p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-rose-300/90">
+                Common misconception
+              </p>
+              <p className="mt-2 text-[13.5px] leading-relaxed text-cream/75">
+                <RichText text={idea.misconception} />
+              </p>
             </section>
           ) : null}
 
@@ -394,7 +419,7 @@ export function IdeaReader({
           {related.length ? (
             <div className="mt-8">
               <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
-                More from this essay
+                {idea.track ? "More in this track" : "More from this essay"}
               </p>
               <div className="mt-3 space-y-2">
                 {related.map((item) => (
@@ -488,8 +513,8 @@ export function IdeaReader({
       <Sheet
         open={seriesOpen}
         onClose={() => setSeriesOpen(false)}
-        title="Inside this explainer"
-        description={`${series.length} cards, in reading order`}
+        title={idea.trackTitle ?? "Inside this explainer"}
+        description={`${series.length} cards, in learning order`}
       >
         <div className="space-y-1.5">
           {series.map((item, index) => {

@@ -65,24 +65,33 @@ export function buildFeed({
     if (!article) continue;
     if (topic && article.category !== topic) continue;
     if (mode === "following" && interests.length && !interestSet.has(article.category)) continue;
-    const list = grouped.get(idea.article);
+    // A learning track is served as one ordered run, so prerequisites come first.
+    const key = idea.track ? `track:${idea.track}` : idea.article;
+    const list = grouped.get(key);
     if (list) list.push(idea);
-    else grouped.set(idea.article, [idea]);
+    else grouped.set(key, [idea]);
   }
 
   const articles = [...grouped.entries()]
-    .map(([slug, list]) => {
+    .map(([key, list]) => {
+      const isTrack = key.startsWith("track:");
+      const slug = isTrack
+        ? list.reduce((latest, idea) =>
+            data.articles[idea.article].date > data.articles[latest.article].date ? idea : latest,
+          ).article
+        : key;
       const article = data.articles[slug];
       const category = article.category;
       const age = articleAgeDays(article, now);
-      const recency = Math.exp(-age / 420) * 100;
+      // Tracks are the curated way in, so they rank as if brand new until read.
+      const recency = isTrack ? 100 : Math.exp(-age / 420) * 100;
       const interest = interestSet.has(category) ? 45 : 0;
       const affinityBoost = Math.min(affinity[category] || 0, 40) * 1.5;
-      const jitter = rand(`${seed}:${slug}`) * 16;
+      const jitter = rand(`${seed}:${key}`) * 16;
       const readCount = list.filter((idea) => readSet.has(idea.id)).length;
       const readPenalty = (readCount / Math.max(1, list.length)) * 90;
       const savedBoost = list.filter((idea) => savedSet.has(idea.id)).length * 2;
-      const fresh = rand(`${seed}:fresh:${slug}`) * 3;
+      const fresh = rand(`${seed}:fresh:${key}`) * 3;
 
       return {
         article,
