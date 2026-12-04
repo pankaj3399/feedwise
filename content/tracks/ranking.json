@@ -1,0 +1,153 @@
+{
+  "id": "ranking",
+  "title": "Ranking, scoring & spotting the odd one out",
+  "summary": "How search engines decide which page is most relevant, how to rank things by star ratings fairly, and how to spot unusual data automatically.",
+  "category": "algorithms-and-data-structures",
+  "cards": [
+    {
+      "article": "idf",
+      "section": "The intuition behind IDF",
+      "anchor": "the-intuition-behind-idf",
+      "type": "concept",
+      "title": "Why should rare words count more in search?",
+      "takeaway": "Every keyword search engine, from Elasticsearch to the one in your database, scores results with this idea.",
+      "body": [
+        "Search for \"the bloom filter\". Nearly every document contains \"the\", so matching it says nothing. Few contain \"bloom\", so matching it says a lot. **IDF** (inverse document frequency) gives each word a weight that's high when the word is rare: `log(N / df)`, where N is the number of documents and df is how many contain the word.",
+        "Combine it with **TF** (how often the word appears in this document) and you get **TF-IDF**: a document scores high for a word if it uses that word a lot and the word is rare overall. For a multi-word query, add up each word's score. That adding works because it assumes words appear independently of each other."
+      ],
+      "example": "1,000,000 documents. \"the\" is in 990,000: IDF = log(1,000,000 / 990,000) ≈ 0.01. \"bloom\" is in 1,000: IDF = log(1,000) ≈ 6.9. One mention of \"bloom\" outweighs hundreds of mentions of \"the\".",
+      "misconception": "\"IDF is just about ignoring stopwords like 'the'.\" It's a smooth scale for every word: \"database\" in a tech blog collection gets a low weight because it's everywhere there, even though it's not a stopword. Weights depend on the collection you're searching.",
+      "reference": {
+        "title": "TF-IDF",
+        "url": "https://en.wikipedia.org/wiki/Tf%E2%80%93idf"
+      },
+      "quiz": {
+        "question": "In a collection of cooking recipes, which word would get the lowest IDF?",
+        "options": [
+          "salt",
+          "saffron",
+          "sumac",
+          "sous-vide"
+        ],
+        "answer": 0,
+        "explanation": "IDF is low when a word appears in most documents. Almost every recipe mentions salt, so matching it tells you little."
+      }
+    },
+    {
+      "article": "bm25",
+      "section": "How BM25 Works",
+      "anchor": "how-bm25-works",
+      "type": "pattern",
+      "title": "What does BM25 fix about TF-IDF?",
+      "takeaway": "BM25 is the default scoring in Elasticsearch, OpenSearch and Lucene, and still the keyword half of most AI search (RAG) systems.",
+      "body": [
+        "TF-IDF has two flaws. First, it's **linear**: mentioning a word 200 times scores twice as much as 100 times, so keyword-stuffed pages win. BM25 makes the word count **saturate**: the first few mentions add a lot, later ones add less and less, and the score levels off at a ceiling. The setting `k1` (default 1.2) controls how fast it levels off.",
+        "Second, TF-IDF ignores **length**: a 10,000-word chapter racks up more mentions than a focused 300-word definition just by being long. BM25 divides by how long the document is compared with the average; the setting `b` (default 0.75) controls how strongly. Scores are still added up word by word, so BM25 knows nothing about word order or meaning."
+      ],
+      "example": "Query \"inverted index\". A 120-word definition that says \"inverted\" once beats an 800-word article that also says it once, because length normalization boosts the short one. A marketing page repeating \"search engine\" 40 times scores only a little higher than a page saying it 3 times, because of saturation.",
+      "misconception": "\"BM25 is obsolete now that we have embeddings.\" Embeddings miss exact matches like product codes, error messages and rare names, which BM25 handles perfectly. Most strong search systems combine both (\"hybrid search\").",
+      "reference": {
+        "title": "BM25",
+        "url": "https://en.wikipedia.org/wiki/Okapi_BM25"
+      },
+      "quiz": {
+        "question": "Why does BM25 make word counts \"saturate\"?",
+        "options": [
+          "After a few mentions, more repeats say little about relevance",
+          "Counting every mention of a word is too slow for large indexes",
+          "Saturation lets BM25 understand synonyms of the query words",
+          "So that short documents always rank above longer ones do"
+        ],
+        "answer": 0,
+        "explanation": "The first mentions show the page is about the topic; the 40th mostly shows repetition. Saturation also blunts keyword stuffing."
+      }
+    },
+    {
+      "article": "bayesian-average",
+      "section": "The Bayesian Average",
+      "anchor": "the-bayesian-average",
+      "type": "pattern",
+      "title": "Should a product with one 5-star review rank above one with 1,000 4.8s?",
+      "takeaway": "Any \"top rated\" list (products, restaurants, apps, posts) needs this, or it fills up with items that have one lucky review.",
+      "body": [
+        "Ranking by **plain average** puts items with a single 5-star rating at the top: too little data, too much luck. Ranking by **total stars** favours popular items, even badly rated ones: 10,000 one-star ratings beat 1,000 five-star ones.",
+        "The **Bayesian average** starts every item at the site-wide average rating and lets its own ratings pull it away as evidence builds up. One common form: `(C × m + sum of ratings) / (C + number of ratings)`, where m is the overall average and C is how many \"imaginary average votes\" each item starts with. With few ratings, the score stays near m; with many, it becomes the item's own average."
+      ],
+      "example": "Site average m = 3.5, C = 50. Item A has one 5-star rating: (50×3.5 + 5) / 51 ≈ 3.53. Item B has 1,000 ratings averaging 4.8: (175 + 4,800) / 1,050 ≈ 4.74. B ranks far above A, as it should, and A rises only if more good ratings arrive.",
+      "misconception": "\"This is unfair to new items.\" It doesn't punish them; it keeps them near average until there's evidence. A great new item climbs quickly as real ratings come in, while one lucky rating can't make a top-10 list.",
+      "reference": {
+        "title": "How not to sort by Average Rating",
+        "url": "https://evanmiller.org/how-not-to-sort-by-average-rating.html"
+      },
+      "quiz": {
+        "question": "With a Bayesian average, what score does an item with zero ratings get?",
+        "options": [
+          "The average rating across the whole site",
+          "Zero, until it receives its first rating",
+          "The highest possible score, so it gets seen",
+          "The average of the 10 most recent items"
+        ],
+        "answer": 0,
+        "explanation": "With no ratings of its own, the formula leaves only the prior: the site-wide average. Each real rating then pulls it from there."
+      }
+    },
+    {
+      "article": "ts-smoothing",
+      "section": "Making Aberrations Stand Out",
+      "anchor": "making-aberrations-stand-out",
+      "type": "tradeoff",
+      "title": "How much should you smooth a noisy chart before the spikes disappear?",
+      "takeaway": "Every monitoring dashboard smooths its graphs. Smooth too little and you see noise; too much and you hide the outage.",
+      "body": [
+        "Raw metrics, like CPU use or sign-ups per minute, jiggle constantly, which hides real problems. A **moving average** replaces each point with the average of the last n points. A small n removes little noise; a big n smooths away the noise but also flattens the very spike you wanted to see.",
+        "The ASAP method picks n automatically. It tries different window sizes and keeps the one where the smoothed chart is smoothest **while** its unusual points still stick out the most. \"Sticking out\" is measured with **kurtosis**, a number that gets big when a few values sit far from the rest (heavy tails). Search a sensible range, like 10–40 points, rather than all possible sizes."
+      ],
+      "example": "Requests per minute: noisy around 1,000, with a 5-minute drop to 300 during an outage. A 5-point average still looks jagged. A 200-point average draws a flat line at ~990, and the outage is gone. Somewhere around 15–20 points, the line is calm and the drop clearly stands out: that's the window with the highest kurtosis.",
+      "misconception": "\"Smoother is always easier to read.\" Smoothing throws information away. Past a point, it erases exactly the short, unusual events monitoring exists to catch.",
+      "reference": {
+        "title": "ASAP: Automatic Smoothing for Attention Prioritization",
+        "url": "https://arxiv.org/abs/1703.00983"
+      },
+      "quiz": {
+        "question": "What goes wrong if the moving-average window is much too large?",
+        "options": [
+          "Short spikes and drops get averaged away and disappear",
+          "The chart becomes jagged and noise is easier to see",
+          "The average needs future data that doesn't exist yet",
+          "Normal values start to look like anomalies"
+        ],
+        "answer": 0,
+        "explanation": "A wide window averages a short event with lots of normal points around it, until it vanishes into the line."
+      }
+    },
+    {
+      "article": "isolation-forest",
+      "section": "The algorithm",
+      "anchor": "the-algorithm",
+      "type": "concept",
+      "title": "How do you find the odd one out by cutting data at random?",
+      "takeaway": "Isolation Forest is a go-to first tool for fraud, intrusion and bad-data detection, because it's fast and needs no labelled examples.",
+      "body": [
+        "Most anomaly detectors first learn what \"normal\" looks like, then flag what doesn't fit. **Isolation Forest** flips it: anomalies are **few and different**, so they're easy to separate. Pick a random feature, cut at a random value between its min and max, and repeat on each side. A normal point, surrounded by similar points, takes many cuts to end up alone. An odd point gets isolated in just a few.",
+        "Build many such random trees, each on a small random sample of the data (around 256 points works well), and average how deep each point sits. Short average path → anomaly score near 1. Scores around 0.5 for everything mean nothing stands out. There's no distance calculation, so it's fast even on large data."
+      ],
+      "example": "Card payments: most are $5–$200 from your home city. A $4,800 payment from another country gets separated after 2–3 random cuts (amount > 3,000, then country ≠ home). A normal $40 purchase needs 10+ cuts to be singled out among thousands of similar ones. The $4,800 one gets a high score.",
+      "misconception": "\"More training data always makes it more accurate.\" Isolation Forest works best on small samples per tree. With huge samples, normal points crowd around the anomalies and make them harder to isolate.",
+      "reference": {
+        "title": "Isolation Forest (original paper)",
+        "url": "https://cs.nju.edu.cn/zhouzh/zhouzh.files/publication/icdm08b.pdf"
+      },
+      "quiz": {
+        "question": "Why do anomalies end up near the top (root) of an isolation tree?",
+        "options": [
+          "They're few and different, so a few random cuts separate them",
+          "The algorithm moves the largest values to the top of the tree",
+          "They have been labelled as anomalies earlier, during training",
+          "Normal points are deleted from the tree before it is searched"
+        ],
+        "answer": 0,
+        "explanation": "Random splits easily cut off a point sitting far from the crowd. Points inside the crowd need many splits."
+      }
+    }
+  ]
+}

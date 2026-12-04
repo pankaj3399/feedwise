@@ -1,0 +1,9 @@
+{
+  "fast-and-efficient-pagination-in-mongodb": "Merged into the storage track's pagination card (same idea as mongodb-cursor-skip-is-slow).",
+  "benchmark-and-compare-pagination-approach-in-mongodb": "Merged into the storage track's pagination card; its benchmark result is the card's example.",
+  "architectures-in-distributed-systems": "Only lists client-server, 3-tier, n-tier and peer-to-peer with no reusable lesson; too thin to teach from.",
+  "structure-your-design-interviews": "A 300-word interview timing checklist; no transferable systems concept, and the reader is not preparing for interviews.",
+  "slowsort": "A deliberately joke algorithm; the useful point (progress vs. randomness) doesn't carry a lesson worth a card.",
+  "python-prompts": "Customizing the >>> prompt string: a shell tip, not a systems concept.",
+  "recursion-visualizer-python": "A small decorator utility for printing call trees; the decorator idea is covered in the function-overloading card."
+}

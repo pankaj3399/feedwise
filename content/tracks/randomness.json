@@ -1,0 +1,211 @@
+{
+  "id": "randomness",
+  "title": "Randomness, secret messages & guessing well",
+  "summary": "How computers fake randomness, why simple ciphers break, how to hide a message in a picture, and how evolution-style search finds good answers fast.",
+  "category": "algorithms-and-data-structures",
+  "cards": [
+    {
+      "article": "pseudorandom-number-generation-lfsr",
+      "section": "What is LFSR",
+      "anchor": "what-is-lfsr",
+      "type": "concept",
+      "title": "How does a computer make \"random\" numbers with no randomness?",
+      "takeaway": "Every random() call you've written is a deterministic machine. Knowing that tells you when it's safe to use and when it isn't.",
+      "body": [
+        "A **pseudorandom number generator** starts from a **seed** and applies a fixed rule over and over. The output looks random but is completely predictable if you know the seed and the rule. One of the simplest is an **LFSR** (linear feedback shift register): a row of bits. Each step, XOR a few chosen bits (the **taps**), shift everything one place right, and put the XOR result in the empty left slot. The bit that falls off the right end is your random bit.",
+        "It's tiny and fast, so it's used in hardware, radio scrambling and checksums. But the register has only so many possible states, so the sequence eventually repeats; good tap choices make that cycle as long as possible. And it's **linear**: see enough output bits and you can solve for the state and predict everything that follows."
+      ],
+      "example": "A 4-bit LFSR seeded with 1001 cycles through 15 states and then returns to 1001, so the output repeats every 15 bits. A 32-bit LFSR with the right taps runs about 4.3 billion steps before repeating, which is plenty for test patterns but not for secrets.",
+      "misconception": "\"Random-looking output is safe for passwords and tokens.\" Ordinary generators (LFSRs, `Math.random()`, Python's `random`) can be predicted from their output. For secrets, use a cryptographic generator like `crypto.getRandomValues` or Python's `secrets`.",
+      "reference": {
+        "title": "LFSR - Linear Feedback Shift Registers",
+        "url": "https://en.wikipedia.org/wiki/Linear-feedback_shift_register"
+      },
+      "quiz": {
+        "question": "Why must you never use an LFSR to generate password-reset tokens?",
+        "options": [
+          "A few outputs reveal its state, so the rest can be predicted",
+          "It's too slow to produce random bits for a busy web server",
+          "It can only produce numbers that are smaller than 256",
+          "It needs special hardware that web servers don't have"
+        ],
+        "answer": 0,
+        "explanation": "Everything about an LFSR is predictable once its state is known, and the state can be worked out from its output."
+      }
+    },
+    {
+      "article": "rule-30-cellular-automata",
+      "section": "Rule 30",
+      "anchor": "rule-30",
+      "type": "concept",
+      "title": "How can a one-line rule produce chaos?",
+      "takeaway": "A striking example that simple, deterministic rules can produce behaviour that looks completely random.",
+      "body": [
+        "Picture a row of cells, each black (1) or white (0). Each step makes a new row underneath: a cell's new color depends only on itself and its two neighbours, using **Rule 30**: `new = left XOR (centre OR right)`. Start from a single black cell and draw row after row.",
+        "The pattern that grows is chaotic, with no repeating structure. The column straight down the middle passes many standard randomness tests, so Mathematica once used it to generate random numbers: read the centre column's bits in groups of 8 to get bytes. The seed can be where you start reading, or the starting row itself."
+      ],
+      "example": "From one black cell, row 1 is 3 black cells, row 2 is 2 black, 1 white, 1 black… Within about 20 rows, the left side shows regular stripes while the right side and centre look like noise. Reading the centre column with seed 0 gives bytes like 220, 197, 147, 174.",
+      "misconception": "\"Complicated-looking output needs a complicated generator.\" Rule 30 is one line. How random something looks tells you little about how hard it is to predict; that has to be tested and, for security, proven.",
+      "reference": {
+        "title": "Rule 30",
+        "url": "https://en.wikipedia.org/wiki/Rule_30"
+      },
+      "quiz": {
+        "question": "In Rule 30, what decides a cell's color in the next row?",
+        "options": [
+          "Only its own color and its two neighbours' colors",
+          "A random coin flip mixed in on every single step",
+          "The colors of every cell in the current row",
+          "How many rows have already been drawn"
+        ],
+        "answer": 0,
+        "explanation": "It's fully deterministic and local: three cells in, one cell out. The chaos comes from repeating it."
+      }
+    },
+    {
+      "article": "1d-terrain",
+      "section": "Superposition Sampled Terrains",
+      "anchor": "superposition-sampled-terrains",
+      "type": "pattern",
+      "title": "How do games turn random numbers into realistic mountains?",
+      "takeaway": "The same layering trick (Perlin-style noise) makes game worlds, clouds and textures look natural instead of spiky.",
+      "body": [
+        "Pick a random height for every point and you get a jagged mess; real hills change gradually. Instead, pick random heights only every n points and fill in between with a smooth curve (**interpolation**: straight lines, or smoother cosine curves). Big gaps give gentle hills; small gaps give bumpy detail.",
+        "Real landscapes have both, so build several layers, each with half the gap of the one before, and add them together with weights: wide, gentle layers count most, fine, bumpy layers count least (each layer gets half the weight of the previous). The result has big mountains with small rocks on top, the core idea behind **Perlin noise**."
+      ],
+      "example": "Six layers over 256 points: random heights every 128, 64, 32, 16, 8 and 4 points, weighted 1, ½, ¼, ⅛, 1/16, 1/32. The first layer draws a couple of broad mountains; the last adds small bumps. Summed, it looks like a distant mountain range.",
+      "misconception": "\"To look natural, it should be as random as possible.\" Pure randomness looks fake. Natural shapes are random at many scales at once, with the big scales dominating.",
+      "reference": {
+        "title": "Perlin Noise",
+        "url": "https://en.wikipedia.org/wiki/Perlin_noise"
+      },
+      "quiz": {
+        "question": "When adding terrain layers together, which layer gets the largest weight?",
+        "options": [
+          "The layer with the widest gaps (the big hills)",
+          "The layer with a random height at every point",
+          "All layers get exactly the same weight in the sum",
+          "Whichever layer happens to have the tallest peak"
+        ],
+        "answer": 0,
+        "explanation": "Big shapes should dominate; fine detail is added on top at smaller and smaller weights."
+      }
+    },
+    {
+      "article": "decipher-single-xor",
+      "section": "Deciphering without the encryption key",
+      "anchor": "deciphering-without-the-encryption-key",
+      "type": "failure",
+      "title": "How do you crack a secret message without the key?",
+      "takeaway": "The method here, \"try every key and keep the one that looks like English\", is the core of breaking any weak cipher.",
+      "body": [
+        "A **single-byte XOR** cipher XORs every byte of the message with the same one-byte key. Decrypting is the same operation, since XORing twice with the same key gives back the original. But there are only 256 possible keys, so just try them all.",
+        "How does a computer spot the right one? **Letter frequency**: in English, e is about 12% of letters, t 9%, a 8%, while z is under 0.1% (\"ETAOIN SHRDLU\" is the most common order). For each attempt, count its letters and measure how far the counts are from typical English. The key with the closest match is almost always correct, unless the text is very short."
+      ],
+      "example": "Ciphertext from a WWII radio message. Trying keys 79 to 84 gives five outputs of gibberish symbols and one with normal letters, key 82. Its letter counts sit closest to English, so the program picks it without a human ever reading anything.",
+      "misconception": "\"If the output is unreadable, the message is safe.\" Security depends on how many keys there are and whether the output leaks patterns. 256 keys can be tried in microseconds, and XOR with a short key keeps the language's letter patterns.",
+      "reference": {
+        "title": "Cryptopals Set 1 Challenge 3",
+        "url": "https://cryptopals.com/sets/1/challenges/3"
+      },
+      "quiz": {
+        "question": "How does the program decide which of the 256 decryptions is right?",
+        "options": [
+          "It picks the one whose letter counts look most like English",
+          "It picks the one that contains the longest run of letters",
+          "It asks the sender to confirm which key they really used",
+          "It picks the key with the most 1-bits in its binary form"
+        ],
+        "answer": 0,
+        "explanation": "Real English has a typical letter mix. Wrong keys produce text that doesn't, so the best match wins."
+      }
+    },
+    {
+      "article": "decipher-repeated-key-xor",
+      "section": "Deciphering without the encryption key",
+      "anchor": "deciphering-without-the-encryption-key",
+      "type": "failure",
+      "title": "Why doesn't a longer repeating key make XOR safe?",
+      "takeaway": "Any secret that repeats leaks its own length, and once you know the length, a hard problem becomes several easy ones.",
+      "body": [
+        "With a **repeating key** like `$^!`, byte 1 is XORed with `$`, byte 2 with `^`, byte 3 with `!`, byte 4 with `$` again, and so on. First, find the key's length. Cut the ciphertext into chunks of length L and count how many bits differ between chunks (**Hamming distance**). When L equals the key length, the key cancels out between chunks, so you're comparing plain English letters with each other, which differ in fewer bits. The score drops sharply at the right length.",
+        "Once you know the length (say 7), take every 7th byte: all of them were XORed with the same key byte. That's just the single-byte XOR problem from the previous card, solved with letter frequency. Do it 7 times and you have the whole key. Tested on 100 random sentences, this worked 99% of the time."
+      ],
+      "example": "\"secretattack\" encrypted with the 3-byte key `$^!` gives `W;BV;UE*UE=J`. Average bit differences between chunks are lowest at chunk length 3, the key length. Every 3rd byte (W, V, E, U) shares key byte `$`; trying all 256 values for it is the single-byte problem again.",
+      "misconception": "\"A longer key means proportionally more security.\" If the key repeats, the attacker splits the problem into one small search per key byte: 7 × 256 tries instead of 256^7. Real ciphers never let the key stream repeat like this.",
+      "reference": {
+        "title": "Cryptopals Set 1 Challenge 6",
+        "url": "https://cryptopals.com/sets/1/challenges/6"
+      },
+      "quiz": {
+        "question": "Once you know the key is 7 bytes long, how many decryptions do you need to try?",
+        "options": [
+          "About 7 × 256",
+          "256",
+          "256 to the power 7",
+          "7"
+        ],
+        "answer": 0,
+        "explanation": "Each of the 7 key bytes can be found separately with 256 tries, so about 1,800 attempts in total."
+      }
+    },
+    {
+      "article": "image-steganography",
+      "section": "Spatial Domain Techniques",
+      "anchor": "spatial-domain-techniques",
+      "type": "concept",
+      "title": "How can a message hide inside a photo that looks unchanged?",
+      "takeaway": "Hiding that a message exists is a different job from hiding what it says. This is how watermarks and covert channels work.",
+      "body": [
+        "**Cryptography** hides what a message says; **steganography** hides that there's a message at all. In a normal picture, each pixel's red, green and blue are numbers from 0 to 255. Changing the last bit of each changes a color by at most 1 out of 255, which no eye can see. That last bit (the **least significant bit**) is where the message goes: 3 bits per pixel.",
+        "This only survives in **lossless** formats like PNG or BMP. JPEG compression throws away tiny details and would erase the hidden bits, so JPEG hiding goes into the compressed coefficients after the lossy step instead. For safety, encrypt the message first, then hide it, and use a shared key to choose which pixels to use rather than starting at pixel 0."
+      ],
+      "example": "An 800 × 600 photo has 480,000 pixels × 3 bits = 1,440,000 bits, about 175 KB of hidden space. A 1 KB secret uses a tiny fraction of the pixels, and the picture looks identical side by side.",
+      "misconception": "\"If you can't see a difference, nobody can detect it.\" Statistical tests can spot unnatural patterns in the lowest bits, especially when a lot of data is hidden. Steganography makes a message hard to notice, not impossible to find.",
+      "reference": {
+        "title": "PNG",
+        "url": "https://en.wikipedia.org/wiki/Portable_Network_Graphics"
+      },
+      "quiz": {
+        "question": "Why does hiding data in the last bit of each pixel fail if the image is saved as JPEG?",
+        "options": [
+          "JPEG compression throws away tiny details, including those bits",
+          "JPEG images don't store red, green and blue values for pixels",
+          "JPEG files are encrypted, so their bits can't be changed",
+          "JPEG only supports 256 colors, leaving no spare bits"
+        ],
+        "answer": 0,
+        "explanation": "Lossy compression changes small pixel details, which destroys the hidden bits. Lossless formats keep every bit."
+      }
+    },
+    {
+      "article": "genetic-knapsack",
+      "section": "Genetic Algorithm",
+      "anchor": "genetic-algorithm",
+      "type": "tradeoff",
+      "title": "How can \"survival of the fittest\" solve a packing problem?",
+      "takeaway": "When the exact answer would take forever, a good-enough answer found quickly is often the real goal.",
+      "body": [
+        "The **knapsack problem**: pick items with weights and values to get the most value under a weight limit. The textbook exact answer takes time proportional to `n × W`, which blows up when the weight limit W is a huge number. A **genetic algorithm** trades the guarantee of the best answer for speed.",
+        "Write each solution as bits, 1 = take the item. Start with random solutions. Score each (**fitness**: total value, or 0 if too heavy). Repeatedly pick the better of two random ones (**selection**), combine halves of two parents (**crossover**), and occasionally flip a bit (**mutation**). After a few hundred generations the population is mostly good solutions. Cost: population × generations × scoring time, predictable in advance."
+      ],
+      "example": "Bag limit 15 kg; items A (7 kg, $5), B (2 kg, $4), C (1 kg, $7), D (9 kg, $2). The best is A+B+C = $16. In the essay's run, the population's average settled around $12 after 500 generations: good, not perfect, and on big problems far faster than checking every combination.",
+      "misconception": "\"Genetic algorithms find the best answer.\" They find good answers, with no guarantee of the best, and the result depends on settings like mutation rate and population size. If the exact answer is cheap enough, use the exact method.",
+      "reference": {
+        "title": "Genetic Algorithms",
+        "url": "https://en.wikipedia.org/wiki/Genetic_algorithm"
+      },
+      "quiz": {
+        "question": "In the knapsack genetic algorithm, what does a mutation do?",
+        "options": [
+          "Randomly flips a bit, adding or removing one item",
+          "Copies the best solution unchanged into the next round",
+          "Combines half of one parent with half of another",
+          "Removes every solution that goes over the weight limit"
+        ],
+        "answer": 0,
+        "explanation": "Mutation is a small random change. Copying unchanged is reproduction; combining parents is crossover."
+      }
+    }
+  ]
+}

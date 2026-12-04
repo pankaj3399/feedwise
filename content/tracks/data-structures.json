@@ -1,0 +1,86 @@
+{
+  "id": "data-structures",
+  "title": "Data structures that remember & search faster",
+  "summary": "Structures that keep every old version for undo and time travel, and a trick that turns many binary searches into one.",
+  "category": "algorithms-and-data-structures",
+  "cards": [
+    {
+      "article": "persistent-data-structures-introduction",
+      "section": "Implementing Partial Persistence",
+      "anchor": "implementing-partial-persistence",
+      "type": "concept",
+      "title": "How can a data structure keep every old version without copying it each time?",
+      "takeaway": "Undo, immutable state in React or Redux, Git, and database snapshots all rest on this idea.",
+      "body": [
+        "Normally, changing a structure destroys the old version. A **persistent** data structure keeps the old versions too. **Partial** persistence lets you read any old version but change only the newest; **full** persistence lets you branch off from any old version too, like Git.",
+        "Copying everything on every change is far too costly. The common trick is **path copying**: in a tree, copy only the nodes on the path from the root down to the one you're changing, and point the copies at all the untouched parts. The old root still sees the old tree; the new root sees the new one, and they share almost everything. Unused old versions are cleaned up by the garbage collector."
+      ],
+      "example": "A balanced tree holds 1,000,000 items, so it's about 20 levels deep. Changing one item copies 20 nodes, not a million. Version 1 and version 2 now differ in 20 nodes and share the other 999,980. That's how Clojure's maps, Immer, and many functional languages make \"immutable\" updates cheap.",
+      "misconception": "\"Immutable data means copying the whole thing on every change.\" With structural sharing, an update copies only a tiny path. What it does cost is a little extra memory and pointer-hopping compared with changing things in place.",
+      "reference": { "title": "Making Data Structures Persistent", "url": "https://www.cs.cmu.edu/~sleator/papers/making-data-structures-persistent.pdf" },
+      "quiz": {
+        "question": "In a tree with path copying, what does updating one leaf copy?",
+        "options": [
+          "Only the nodes on the path from the root down to that leaf",
+          "The whole tree, so that the old version stays unchanged",
+          "Only the leaf itself, which is changed in place",
+          "Every node at the same depth as the leaf"
+        ],
+        "answer": 0,
+        "explanation": "Copying the root-to-leaf path gives a new root; everything off that path is shared with the old version."
+      }
+    },
+    {
+      "article": "fully-persistent-arrays",
+      "section": "Fully Persistent Arrays using Backer’s Trick",
+      "anchor": "fully-persistent-arrays-using-backers-trick",
+      "type": "tradeoff",
+      "title": "How can an array have many versions using only one real array?",
+      "takeaway": "A clean example of trading read speed for write speed, and of how \"re-rooting\" makes the common case fast.",
+      "body": [
+        "Keep one real array and a **tree of changes**. Each version is a node that says \"I'm my parent version, except index i holds value v\". Creating a new version is instant: add one node. The root of the tree points at the real array.",
+        "Reading a version means walking from its node up to the root, checking whether any change on the way touched your index. That can be slow if the version is far from the root. Fix: **re-root**. Move the real array to the version you're reading by applying the changes along the path, and flip those change nodes to point the other way. Repeated reads of the same version then take `O(1)`."
+      ],
+      "example": "Start with [9, 6, 3, 5, 1] as version a0. Version a1 = \"a0, but index 1 is 7\". Version a2 = \"a0, but index 4 is 9\". Reading a1[1] walks one step and finds 7. If you're going to read a1 a lot, re-root: the real array becomes [9, 7, 3, 5, 1] and a0 becomes \"a1, but index 1 is 6\".",
+      "misconception": "\"Persistent means slow.\" Writes here are faster than a full copy, O(1) instead of O(n). Reads are only slow when you jump between distant versions; re-rooting makes reads fast when you stay on one version.",
+      "reference": { "title": "A Persistent Union-Find Data Structure", "url": "https://www.lri.fr/~filliatr/ftp/publis/puf-wml07.pdf" },
+      "quiz": {
+        "question": "With Baker's trick, what does creating a new version of the array cost?",
+        "options": [
+          "Constant time: one new node recording the change",
+          "A full copy of the array, which is O(n) time",
+          "Re-rooting the whole tree, which is O(versions) time",
+          "Nothing, until the new version is read for the first time"
+        ],
+        "answer": 0,
+        "explanation": "An update just adds a node (index, value, parent). The cost moves to reads, which walk the tree up to the real array."
+      }
+    },
+    {
+      "article": "fractional-cascading",
+      "section": "Fractional Cascading",
+      "anchor": "fractional-cascading",
+      "type": "pattern",
+      "title": "How can you binary-search 10 sorted lists for the cost of about one?",
+      "takeaway": "Range-search structures and some flash-storage indexes (FD-trees) use this to answer multi-list lookups quickly.",
+      "body": [
+        "You need where value x would go in each of k sorted lists. Separate binary searches cost `k × log n`. Merging all lists into one big list with precomputed positions costs a lot of extra memory. **Fractional cascading** gets close to the best of both.",
+        "Build each list's helper version bottom-up: the list's own items plus every other item from the helper list below. Each item stores two numbers: its position in its own list, and a **bridge** to where it sits in the helper list below. Binary-search only the top list. Then follow the bridge down and check just that spot and the one before it, a constant amount of work per level. Total: `log n + k`. Since each level takes only half of the level below, the extra space is at most double."
+      ],
+      "example": "10 lists of 1,000,000 items. Ten separate binary searches: about 10 × 20 = 200 comparisons. With fractional cascading: about 20 comparisons for the top list plus about 2 per level for the other 9, around 38 in all, using at most twice the memory.",
+      "misconception": "\"Precomputing to save search time always needs lots of extra space.\" Promoting only every other item down the chain keeps the extra memory bounded (at most double) while still removing almost all the repeated searching.",
+      "reference": { "title": "Fractional Cascading - Original Paper by Bernard Chazelle and Leonidas Guibas", "url": "https://www.cs.princeton.edu/~chazelle/pubs/FractionalCascading1.pdf" },
+      "quiz": {
+        "question": "After the first binary search, how does fractional cascading find the position in the next list?",
+        "options": [
+          "It follows a stored bridge and checks only one or two spots",
+          "It runs another binary search over that whole list again",
+          "It looks the value up in one big merged hash table",
+          "It scans the next list from the start until it finds x"
+        ],
+        "answer": 0,
+        "explanation": "Each item stores a bridge into the list below, so each later level costs a constant number of comparisons."
+      }
+    }
+  ]
+}

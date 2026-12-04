@@ -1,0 +1,239 @@
+{
+  "id": "storage",
+  "title": "Storage & queries: how databases store and find data",
+  "summary": "What happens under a write and a read: logs, in-memory indexes, LSM trees, joins and pagination, and the trade-offs that tie them together.",
+  "category": "distributed-systems",
+  "cards": [
+    {
+      "article": "rum",
+      "section": "The Conjecture",
+      "anchor": "the-conjecture",
+      "type": "tradeoff",
+      "title": "Why can't a database be great at reading, writing and saving space at once?",
+      "takeaway": "Every storage engine you'll ever pick has given up one of these three. Knowing which one tells you where it will hurt.",
+      "body": [
+        "To read fast, you build extra helper structures, like an index. But every write then has to update the helper too, and the helper takes space. To write fast, you collect changes and apply them in bulk later, but then reads have to check several places. To save space, you compress or allow small errors, which costs work on every read and write.",
+        "The **RUM conjecture** names this: of **R**eads, **U**pdates and **M**emory (space), you can make two cheap, but the third pays. B-trees and hash indexes favour reads. LSM trees favour writes. Bloom filters and compression favour space. It's called a conjecture because it's widely seen but not proven."
+      ],
+      "example": "A table with 4 indexes: a single-row insert writes the row plus 4 index entries, so 5 writes for 1 row (**write amplification** of 5). In exchange, a lookup by any of those columns reads a few index pages instead of scanning millions of rows.",
+      "misconception": "\"Adding an index is free speed.\" It speeds up the reads it serves, but slows down every insert and update on that table and uses disk. Indexes you never query are pure cost.",
+      "reference": { "title": "Designing Access Methods: The RUM Conjecture", "url": "https://stratos.seas.harvard.edu/files/stratos/files/rum.pdf" },
+      "quiz": {
+        "question": "An app's writes have slowed down since someone added six new indexes. What does the RUM idea say happened?",
+        "options": [
+          "Faster reads were bought with extra work on every write",
+          "The indexes made writes faster but used up more memory",
+          "Indexes only affect reads, so something else must be wrong",
+          "The table now uses less space, which slows writes down"
+        ],
+        "answer": 0,
+        "explanation": "Each index is a helper structure that every write must also update. Cheaper reads cost more write work, plus space."
+      }
+    },
+    {
+      "article": "bitcask",
+      "section": "Design of Bitcask",
+      "anchor": "design-of-bitcask",
+      "type": "pattern",
+      "title": "How can a database do every write without jumping around the disk?",
+      "takeaway": "This simple design, a log on disk and a map in memory, is the core idea behind many fast key-value stores.",
+      "body": [
+        "Disks are slowest when they jump around and fastest when writing straight on. **Bitcask** uses that. Every write, update or delete is just added to the end of a file (a **log**). Nothing is ever changed in place. In memory, it keeps a hash table (the **KeyDir**) saying, for each key, which file and position holds its latest value.",
+        "A write is one append plus one memory update. A read is one memory lookup plus one disk read at the right spot. Old values pile up in the log, so now and then a background **merge** rewrites old files keeping only the latest value of each key. The catch: every key must fit in memory."
+      ],
+      "example": "Setting `user:42` three times appends three entries; KeyDir points only at the third. Deleting it appends a special \"tombstone\" entry and removes it from KeyDir. A merge later drops all four entries from disk. With 100 million keys of about 40 bytes each, the KeyDir alone needs several GB of RAM, so you split keys across machines.",
+      "misconception": "\"An append-only log must make reads slow, since you'd have to scan it.\" Not with an in-memory index: the index remembers exactly where each key's latest value lives, so a read is still one disk access.",
+      "reference": { "title": "Bitcask Paper", "url": "https://riak.com/assets/bitcask-intro.pdf" },
+      "quiz": {
+        "question": "What is Bitcask's main limit as the number of keys grows?",
+        "options": [
+          "Every key must fit in memory, in the KeyDir hash table",
+          "Writes get slower, because the log file keeps growing",
+          "Reads need to scan more of the log to find a key",
+          "Deletes must rewrite the whole file that holds the key"
+        ],
+        "answer": 0,
+        "explanation": "Writes stay appends and reads stay one lookup plus one disk read. What grows is the in-memory map of all keys."
+      }
+    },
+    {
+      "article": "cassandra-writes",
+      "section": "The Write Path Within a Node",
+      "anchor": "the-write-path-within-a-node",
+      "type": "concept",
+      "title": "How does Cassandra take tens of thousands of writes a second on one machine?",
+      "takeaway": "This is the LSM tree, the design behind Cassandra, RocksDB and many others built for heavy writing.",
+      "body": [
+        "A write never reads or edits anything on disk. It's added to the end of a **commit log** (so it survives a crash) and put into a sorted table in memory (the **memtable**). That's it; the write is done in microseconds.",
+        "When the memtable gets big, it's written out in one go as a sorted, never-changed file (an **SSTable**). Files pile up over time, so a background job (**compaction**) merges them and drops old versions. This whole shape is an **LSM tree**: cheap writes, paid for later by reads that may need to look in several files, and by compaction work."
+      ],
+      "example": "On a single Cassandra node, writes typically take 1–3 ms at the slowest 1% even at 10,000–50,000 writes a second, because none of them read from disk. A read of one row may check the memtable plus 3 or 4 SSTables and merge what it finds, keeping the newest timestamp.",
+      "misconception": "\"An update changes the old row.\" In Cassandra nothing is changed in place: an update writes a newer version with a later timestamp, and a delete writes a marker (a tombstone). Old versions disappear only when compaction runs.",
+      "reference": { "title": "SSTable", "url": "https://www.scylladb.com/glossary/sstable/" },
+      "quiz": {
+        "question": "Why are writes in an LSM-tree database like Cassandra so fast?",
+        "options": [
+          "They only append to a log and update memory, never reading disk",
+          "They update the row in place on disk, which avoids extra copies",
+          "They skip writing to disk at all, and rely on replicas instead",
+          "They are first sorted into the right file directly on the disk"
+        ],
+        "answer": 0,
+        "explanation": "A write is a sequential append plus an in-memory insert. Sorting to disk happens later, in bulk, when the memtable is flushed."
+      }
+    },
+    {
+      "article": "cassandra-writes",
+      "section": "Data Replication",
+      "anchor": "data-replication",
+      "type": "failure",
+      "title": "What happens to a write meant for a node that is down?",
+      "takeaway": "Every leaderless store has to catch up nodes that missed writes. Knowing how tells you how long they can safely stay down.",
+      "body": [
+        "In Cassandra, the node you talk to (the **coordinator**) sends each write to all the copies, for example 3. With QUORUM, it answers you once 2 of them reply. If the third is down, the coordinator keeps a note, a **hint**: \"when C is back, give it this write\". When C returns, the hints are replayed to it. This is **hinted handoff**.",
+        "Hints are best effort. By default they're kept for only 3 hours, so if a node is down longer it must be fixed by a full **repair**, which compares the copies and copies over what's missing. Reads also fix things as they go: if the copies they ask disagree, the newest value is sent back to the stale ones (**read repair**)."
+      ],
+      "example": "With 3 copies and QUORUM, node C is down for 20 minutes. Writes still succeed (A and B reply), and hints for C pile up on the coordinators. When C returns, hints are replayed and it catches up. If C had been down for 5 hours, hints from the first 2 hours would have expired, and only a repair brings it fully back.",
+      "misconception": "\"Newest timestamp wins, so the latest write is always kept.\" The timestamp comes from a machine's clock. If clocks drift, a write stamped 999 can lose to an older one stamped 1000. Cassandra relies on clocks being kept close (with NTP) to make last-write-wins behave.",
+      "quiz": {
+        "question": "A Cassandra node was down for 6 hours with the default settings. What is needed to bring it fully up to date?",
+        "options": [
+          "A full repair, because hints older than 3 hours have expired",
+          "Nothing: all the hints are replayed as soon as it comes back",
+          "Just restarting it, since it replays its own commit log",
+          "A read at QUORUM for every key, to trigger read repair"
+        ],
+        "answer": 0,
+        "explanation": "Hints are kept for 3 hours by default. Writes from earlier in the outage are only recovered by a repair that compares the copies."
+      }
+    },
+    {
+      "article": "mongodb-cursor-skip-is-slow",
+      "section": null,
+      "anchor": "",
+      "type": "pattern",
+      "title": "Why does page 5,000 of a list load so much slower than page 1?",
+      "takeaway": "You'll hit this on any \"load more\" feed or export job that pages with skip/OFFSET over a big table.",
+      "body": [
+        "The usual way to page is \"skip 50,000 rows, then give me 10\" (`skip` in MongoDB, `OFFSET` in SQL). The database can't jump to row 50,000. It has to walk past all 50,000 first and throw them away. So each page is slower than the last.",
+        "The fix is to remember where you stopped instead of counting. Sort by something unique and ordered, like the ID, and ask for \"the next 10 after the last ID I saw\". With an index on that field, the database jumps straight there, so page 5,000 is as fast as page 1. This is **keyset** (or cursor) pagination."
+      ],
+      "example": "Page 1: `find().sort({_id: 1}).limit(10)`. The last item has `_id` X. Page 2: `find({_id: {$gt: X}}).sort({_id: 1}).limit(10)`. In a benchmark, both methods were about equal for the first 500 or so items, then skip-based pages slowed down steadily while the `_id` version stayed flat.",
+      "misconception": "\"Adding an index will make skip fast.\" It doesn't: skip still steps over every skipped item. Also, keyset paging can't jump to \"page 37\" directly, only to \"next\". For small lists, plain skip is simpler and fine.",
+      "quiz": {
+        "question": "An export job pages through 10 million rows with OFFSET and gets slower every page. What fixes it?",
+        "options": [
+          "Ask for rows after the last ID seen, using an index on ID",
+          "Add an index on the column used to sort the results",
+          "Use bigger pages, so that there are fewer OFFSET calls",
+          "Cache the earlier pages so the database can skip them"
+        ],
+        "answer": 0,
+        "explanation": "OFFSET still walks past every skipped row, index or not. \"After the last ID\" lets the index jump straight to the start of the next page."
+      }
+    },
+    {
+      "article": "join-algorithms",
+      "section": "Hash Join",
+      "anchor": "hash-join",
+      "type": "concept",
+      "title": "How does a database match two big tables without comparing every pair?",
+      "takeaway": "When a query with a JOIN is slow, the plan will name one of these three methods, and that tells you why.",
+      "body": [
+        "Comparing every row of one table with every row of the other (**nested loop join**) is a million × a million comparisons for two million-row tables. It's only good when one side is tiny, or when the other side has an index to look things up in.",
+        "**Hash join**: put the smaller table into a hash table in memory, then go through the bigger table once and look each row up. That's one pass over each table. **Merge join**: if both tables are already sorted on the join column, walk through them side by side, like merging two sorted lists. The database's planner picks between them using its estimates of table sizes, memory, indexes and sort order."
+      ],
+      "example": "Joining 50,000 customers to 20 million orders on `customer_id`: a hash join builds a table of the 50,000 customers in memory and streams the 20 million orders past it once. If `orders` has an index on `customer_id` and you only want 5 customers, a nested loop doing 5 index lookups is far faster.",
+      "misconception": "\"Nested loop join is always the bad one.\" With a small outer side and an index on the inner side, it's often the fastest plan, which is why PostgreSQL uses it so much.",
+      "quiz": {
+        "question": "You join 8 rows from `vip_customers` to a 50-million-row `orders` table that has an index on `customer_id`. Which method is likely best?",
+        "options": [
+          "Nested loop, doing an index lookup in orders for each customer",
+          "Hash join, putting all 50 million orders in a hash table first",
+          "Merge join, after sorting both tables on the customer ID",
+          "Comparing all the rows of the two tables with each other"
+        ],
+        "answer": 0,
+        "explanation": "Eight index lookups touch a handful of rows. The other plans read or sort all 50 million orders."
+      }
+    },
+    {
+      "article": "join-algorithms",
+      "section": "Grace Hash Join",
+      "anchor": "grace-hash-join",
+      "type": "tradeoff",
+      "title": "What happens to a join when the table doesn't fit in memory?",
+      "takeaway": "A query that's fast in testing can get several times slower in production for exactly this reason.",
+      "body": [
+        "A hash join needs the smaller table in memory. If it doesn't fit, the database splits both tables into pieces by the join key, writes them to disk, then joins piece by piece. Matching rows always land in the same pair of pieces. This is **Grace hash join**: it works for any size, but it reads and writes all the data about 3 times instead of once.",
+        "Across many machines there's a similar trick. If one table is small, send a full copy of it to every machine (**broadcast join**) instead of shuffling the big table over the network. That's only a win while the small table really is small."
+      ],
+      "example": "PostgreSQL shows this in `EXPLAIN ANALYZE` as a hash join with `Batches: 8`. Any value above 1 means the build side spilled to disk. Giving the query more memory (`work_mem`) can bring it back to 1 batch. For broadcast: sending a 10 MB table to 100 machines is 1 GB of traffic, cheap next to moving a 5 TB table; sending a 10 GB table to 1,000 machines is 10 TB.",
+      "misconception": "\"A hash join is a hash join.\" The same plan can run entirely in memory or spill to disk, depending on data size and memory settings, with very different speed. Check the batch count, not just the plan name.",
+      "reference": { "title": "Apache Spark", "url": "https://spark.apache.org/" },
+      "quiz": {
+        "question": "In `EXPLAIN ANALYZE`, a PostgreSQL hash join shows `Batches: 16`. What does that tell you?",
+        "options": [
+          "The smaller table didn't fit in memory, so the join spilled to disk",
+          "The join was split across 16 CPU cores, so it ran 16 times faster",
+          "The planner tried 16 different join methods before picking this one",
+          "The bigger table had 16 indexes, which were all used for the join"
+        ],
+        "answer": 0,
+        "explanation": "More than 1 batch means the build side was split into pieces on disk: a Grace-style hash join, which costs extra passes over the data."
+      }
+    },
+    {
+      "article": "taxonomy-on-sql",
+      "section": "Indexes on topics",
+      "anchor": "indexes-on-topics",
+      "type": "pattern",
+      "title": "How do you get the top 10 items from every category in one query?",
+      "takeaway": "\"Top N per group\" comes up constantly in menus, dashboards and feeds, and is easy to get wrong with many small queries.",
+      "body": [
+        "Store a tree of categories (category → sub-category → topic) in one table, where each row points to its parent (`parent_id`). One table copes with new levels, and topics that skip a level, much better than a table per level.",
+        "To show every category with its top 10 sub-categories, don't run one query per category. A **window function** does it in one: `ROW_NUMBER() OVER (PARTITION BY category ORDER BY score DESC)` numbers the sub-categories 1, 2, 3… separately inside each category. Then keep only rows numbered 10 or less. Pick indexes for the queries you'll actually run: here, one on `(parent_id, score)`."
+      ],
+      "example": "With 15 categories, the naive way runs 1 query for the categories plus 15 more for their sub-categories: 16 round trips. The window-function query returns all 15 × 10 rows in one. Similarly, a breadcrumb like \"Software Engineering > Programming Languages > Python\" can come from one query joining the table to itself 3 times, instead of 3 separate lookups.",
+      "misconception": "\"`LIMIT 10` gives the top 10 per category.\" `LIMIT` cuts the whole result, so you'd get 10 rows in total. Per-group limits need `PARTITION BY`.",
+      "reference": { "title": "ROW_NUMBER", "url": "https://dev.mysql.com/doc/refman/8.0/en/window-function-descriptions.html#function_row-number" },
+      "quiz": {
+        "question": "You want the 3 most-liked posts from each of 20 forums, in one query. What does the job?",
+        "options": [
+          "`ROW_NUMBER() OVER (PARTITION BY forum_id ORDER BY likes DESC)`, then keep numbers ≤ 3",
+          "`ORDER BY likes DESC LIMIT 3`, which returns the top 3 posts of each forum",
+          "`GROUP BY forum_id` with `MAX(likes)`, which returns the top posts of each forum",
+          "`ORDER BY forum_id, likes DESC LIMIT 60`, which returns 3 posts for each forum"
+        ],
+        "answer": 0,
+        "explanation": "PARTITION BY restarts the numbering in each forum. LIMIT cuts the whole result, and MAX gives only one value per forum."
+      }
+    },
+    {
+      "article": "sql-has-problems-we-can-fix-them-pipe-syntax-in-sql",
+      "section": "Notes and a quick explanation",
+      "anchor": "notes-and-a-quick-explanation",
+      "type": "concept",
+      "title": "Why does SQL make you write SELECT before saying where data comes from?",
+      "takeaway": "Knowing the order SQL really runs in makes big queries easier to read, and explains why some of its rules feel odd.",
+      "body": [
+        "You write `SELECT … FROM … WHERE … GROUP BY`, but the database works in a different order: first `FROM` (get the rows), then `WHERE`, then `GROUP BY`, and only at the end `SELECT`. Because the written order is fixed, SQL needs extra keywords like `HAVING` (a `WHERE` that runs after grouping), and simple steps often need nested subqueries.",
+        "Google's **pipe syntax** lets you write the steps in the order they happen, each feeding the next with `|>`: start from a table, filter, group, filter again, select. Each step takes a table and returns a table, so you can stop after any step and look at the result. It runs the same way as normal SQL underneath, and works in BigQuery and other Google engines."
+      ],
+      "example": "`FROM orders |> WHERE status = 'paid' |> AGGREGATE SUM(amount) AS total GROUP BY customer_id |> WHERE total > 1000`. In standard SQL the last filter would have to be a `HAVING`. Here it's just another `WHERE`, applied after the step before it.",
+      "misconception": "\"The order I write SQL in is the order it runs.\" It isn't, which is why you can't use a `SELECT` alias inside `WHERE` in standard SQL: `WHERE` runs before `SELECT` has named anything.",
+      "reference": { "title": "Paper Notes - SQL Has Problems. We Can Fix Them Pipe Syntax In SQL", "url": "https://drive.google.com/file/d/1hmtVJJ5Lud3Z1GebHqZGW1V-8Oe0g3lN/view?usp=drive_link" },
+      "quiz": {
+        "question": "Why does standard SQL reject `SELECT price * 2 AS doubled FROM items WHERE doubled > 10`?",
+        "options": [
+          "`WHERE` runs before `SELECT`, so the name `doubled` doesn't exist yet",
+          "Names made with `AS` can't be compared to numbers in any clause",
+          "Math is not allowed in `SELECT` when a `WHERE` clause is present",
+          "`WHERE` can only compare columns that are stored in the table itself"
+        ],
+        "answer": 0,
+        "explanation": "Logically, FROM and WHERE happen before SELECT. Pipe syntax writes steps in that true order, which makes this kind of thing obvious."
+      }
+    }
+  ]
+}

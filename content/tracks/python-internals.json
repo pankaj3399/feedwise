@@ -1,0 +1,327 @@
+{
+  "id": "python-internals",
+  "title": "Inside Python: how the interpreter really works",
+  "summary": "What Python does under the hood: how objects are built in C, why some values are shared, how code becomes bytecode, and how features like iteration and decorators are wired in.",
+  "category": "systems-internals",
+  "cards": [
+    {
+      "article": "inheritance-c",
+      "section": "How does this drive inheritance?",
+      "anchor": "how-does-this-drive-inheritance",
+      "type": "pattern",
+      "title": "How can C, which has no classes, give every Python object a shared \"parent\"?",
+      "takeaway": "This trick is the foundation of every Python object, and of the Linux kernel's linked lists.",
+      "body": [
+        "C has no inheritance, but it lays out a struct's fields in memory in exactly the order you write them. So if struct B starts with a whole struct A as its **first field**, a pointer to B can be treated as a pointer to A: the first bytes are identical. Any function written for A works on B too.",
+        "CPython uses this everywhere. Every object (int, float, list, your own class) begins with a `PyObject` header holding its **reference count** and a pointer to its **type**. So one function, like the one that adds 1 to the reference count, works on every kind of object. The Linux kernel does the same with `list_head`, so one set of list functions handles lists of anything."
+      ],
+      "example": "A Python float is roughly `{ PyObject header; double value; }`. A list is `{ PyObject header (plus a length); item pointers; capacity }`. When you write `x = y`, CPython just bumps the reference count through the shared header without caring which type it is.",
+      "misconception": "\"Inheritance needs language support.\" It's mostly about memory layout. Put the parent's fields first and the child can be used wherever the parent is expected, which is exactly what C++ compilers do under the hood for simple inheritance.",
+      "reference": {
+        "title": "PyObject - Python Internals Documentation",
+        "url": "https://docs.python.org/3/c-api/structures.html#c.PyObject"
+      },
+      "quiz": {
+        "question": "Why can CPython treat a pointer to any object as a `PyObject *`?",
+        "options": [
+          "Every object struct starts with the same `PyObject` header",
+          "C converts between all pointer types automatically and safely",
+          "Every Python object is stored as a dictionary internally",
+          "The garbage collector rewrites pointers before they are used"
+        ],
+        "answer": 0,
+        "explanation": "With the header as the first field, the first bytes of every object have the same layout, so they can be read the same way."
+      }
+    },
+    {
+      "article": "python-caches-integers",
+      "section": "Verifying smaller integers are indeed a singleton",
+      "anchor": "verifying-smaller-integers-are-indeed-a-singleton",
+      "type": "failure",
+      "title": "Why is `a is b` True for 256 but False for 257?",
+      "takeaway": "This explains a classic Python bug: using `is` where you meant `==`. It works in testing and breaks with real data.",
+      "body": [
+        "Small numbers are everywhere, so at startup CPython creates the integers from -5 to 256 once and reuses them. Every `5` in your program is the same object in memory. Bigger numbers are created fresh each time they're computed, so two equal ones can be two separate objects.",
+        "`==` asks \"same value?\". `is` asks \"same object in memory?\" (same address, as `id()` shows). For small integers both happen to agree, which hides the bug. Python itself uses these shared small ints constantly: a fresh interpreter has `0` referenced hundreds of times, saving thousands of memory allocations."
+      ],
+      "example": "`a = 256; b = 256; a is b` → True. `a = 257; b = 257` computed separately → `a is b` can be False while `a == b` is True. A check like `if count is 100:` passes every test with small counts, then fails in production at 1,000.",
+      "misconception": "\"`is` is just a faster `==`.\" They ask different questions. Use `is` only for identity checks like `x is None`; for comparing values, always use `==`.",
+      "reference": {
+        "title": "Python’s official documentation",
+        "url": "https://docs.python.org/3/c-api/long.html#c.PyLong_FromLong"
+      },
+      "quiz": {
+        "question": "Two variables each hold 1000, computed separately. What do `==` and `is` return?",
+        "options": [
+          "`==` is True; `is` may be False",
+          "Both are always True",
+          "Both are always False",
+          "`==` is False; `is` is True"
+        ],
+        "answer": 0,
+        "explanation": "They're equal in value, but numbers above 256 aren't shared, so they can be different objects."
+      }
+    },
+    {
+      "article": "string-interning-python",
+      "section": "String Interning",
+      "anchor": "string-interning",
+      "type": "concept",
+      "title": "How does Python compare strings without checking every character?",
+      "takeaway": "Interning is why attribute and dictionary lookups on names are fast, and why `is` sometimes \"works\" on strings.",
+      "body": [
+        "**Interning** keeps one shared copy of a string and reuses it. If two strings are interned and equal, they're the same object, so comparing them is a single pointer check instead of a character-by-character scan. It also saves memory.",
+        "CPython interns names automatically: variable, function and attribute names, dictionary keys, and string literals in your code that look like identifiers (letters, digits, underscore). Strings built while the program runs, like from user input or joining pieces, are generally not interned. You can intern one yourself with `sys.intern()`."
+      ],
+      "example": "`a = \"hello_world\"; b = \"hello_world\"` → `a is b` is True (both literals, interned). `a = \"hello world!\"` (with a space and `!`) written in two places may give False. `\"\".join([\"hel\", \"lo\"]) is \"hello\"` is False: built at runtime.",
+      "misconception": "\"Equal strings are always the same object.\" Only interned ones are, and which strings get interned is an implementation detail. Compare strings with `==`; use `sys.intern` deliberately when you'll compare many repeated strings.",
+      "reference": {
+        "title": "String Interning",
+        "url": "https://en.wikipedia.org/wiki/String_interning"
+      },
+      "quiz": {
+        "question": "Which string is most likely NOT interned automatically by CPython?",
+        "options": [
+          "A string built at runtime from user input",
+          "A variable name that's used in your code",
+          "A dictionary key such as \"user_id\"",
+          "A literal like \"status_ok\" written in code"
+        ],
+        "answer": 0,
+        "explanation": "CPython interns names, keys and identifier-like literals. Strings created while running aren't interned unless you ask."
+      }
+    },
+    {
+      "article": "constant-folding-python",
+      "section": "Constant Folding in Python",
+      "anchor": "constant-folding-in-python",
+      "type": "concept",
+      "title": "Does writing `24 * 60 * 60` make your Python code slower?",
+      "takeaway": "You can write readable constant expressions for free, and `dis` lets you check what Python really runs.",
+      "body": [
+        "Before running your code, CPython compiles it to **bytecode**. While doing that, it spots expressions made only of constants and calculates them once (**constant folding**). `24 * 60 * 60` becomes the single constant `86400` in the bytecode, so there's no multiplication at runtime.",
+        "It's done in the compiler's tree-optimizing step, using the same functions that do normal addition and multiplication. There are limits: it won't fold expressions that would produce huge results (`2 ** 64` is folded, `4 ** 64` isn't), and constant strings are only folded up to 4,096 characters."
+      ],
+      "example": "`import dis; dis.dis(\"x = 24 * 60 * 60\")` shows `LOAD_CONST 86400` followed by a store, with no multiply instructions. `SECONDS_PER_DAY = 24 * 60 * 60` is exactly as fast as writing `86400`, and much clearer.",
+      "misconception": "\"Precompute constants by hand for speed.\" The compiler does it for you. Hand-written magic numbers like `86400` just make code harder to read.",
+      "reference": {
+        "title": "Disassembler module",
+        "url": "https://docs.python.org/3/library/dis.html#module-dis"
+      },
+      "quiz": {
+        "question": "What does CPython's bytecode contain for `x = 24 * 60 * 60`?",
+        "options": [
+          "A single constant, 86400",
+          "Two multiply instructions",
+          "A call to a math function",
+          "The text \"24 * 60 * 60\""
+        ],
+        "answer": 0,
+        "explanation": "The compiler folds constant expressions, so only the result is stored and loaded at runtime."
+      }
+    },
+    {
+      "article": "long-integers-python",
+      "section": "Storage",
+      "anchor": "storage",
+      "type": "concept",
+      "title": "How can Python integers grow without ever overflowing?",
+      "takeaway": "Python integers never overflow, but big ones cost more memory and time. This shows exactly why.",
+      "body": [
+        "In C, an `int` is a fixed 32 or 64 bits, and going past the limit wraps around or breaks. A Python int is a small header plus an **array of \"digits\"**, and the array grows as needed. Each digit isn't 0–9: it's a number from 0 to 2^30 − 1, stored in 32 bits, so almost all the space is used.",
+        "Arithmetic works like school maths on those digits: add digit by digit, carrying to the next one. For multiplying big numbers, CPython switches to the faster **Karatsuba** algorithm. The cost of an operation grows with the number's length, unlike fixed-size integers where every operation costs the same."
+      ],
+      "example": "2^60 = 1,152,921,504,606,846,976. In base 2^30 that's \"1, 0, 0\", so it's stored as 3 digits [0, 0, 1], lowest first. `2 ** 20000` (about 6,000 decimal digits) is no problem in Python; C's `powl` returns `inf`.",
+      "misconception": "\"Python ints are just 64-bit numbers.\" They're variable-length objects. Even `0` takes about 24–28 bytes, and arithmetic on huge numbers slows down as they grow.",
+      "reference": {
+        "title": "Arbitrary-precision integers",
+        "url": "https://en.wikipedia.org/wiki/Arbitrary-precision_arithmetic"
+      },
+      "quiz": {
+        "question": "What does each \"digit\" in a CPython integer hold?",
+        "options": [
+          "A value from 0 to 2^30 − 1, in 32 bits",
+          "A single decimal digit, from 0 to 9",
+          "One byte, holding a value from 0 to 255",
+          "A whole 64-bit machine integer, as in C"
+        ],
+        "answer": 0,
+        "explanation": "Using base 2^30 packs far more value into each 32-bit slot than one decimal digit would."
+      }
+    },
+    {
+      "article": "i-changed-my-python",
+      "section": "Implementation",
+      "anchor": "implementation",
+      "type": "concept",
+      "title": "What actually happens when Python runs `a + b`?",
+      "takeaway": "Once you see the interpreter loop, it's no longer a mystery how Python runs your code, or why it's slower than C.",
+      "body": [
+        "Python code is compiled to **bytecode**: small instructions like `LOAD_NAME`, `BINARY_ADD` (or `BINARY_OP` in newer versions), `RETURN_VALUE`. The interpreter is a big loop in C (`ceval.c`) that reads one instruction at a time and jumps to the code for it. For an add, it takes the two values off a stack and calls a function like `PyNumber_Add`, which looks up how that object's type does addition.",
+        "To prove it, the author edited that one spot in CPython's source so `+` randomly did add, subtract, multiply, floor-divide or power. The first build crashed, because Python's own startup code uses `+` too. The change had to be limited to the interactive prompt."
+      ],
+      "example": "`dis.dis(\"a + b\")` shows: load `a`, load `b`, add, return. With the modified interpreter, `4 + 6` at the prompt gave 10, then 24, then 0 (that's `4 // 6`). One opcode change, and every `+` typed in the shell changed behaviour.",
+      "misconception": "\"Python runs my source code line by line.\" It first compiles to bytecode, then a C loop runs the bytecode. The extra work per instruction (type lookups, stack moves) is a big part of why Python is slower than compiled code.",
+      "reference": {
+        "title": "realpython.com/cpython-source-code-guide/",
+        "url": "https://realpython.com/cpython-source-code-guide/"
+      },
+      "quiz": {
+        "question": "What runs Python bytecode?",
+        "options": [
+          "A loop in C that reads and executes one instruction at a time",
+          "The CPU directly, since bytecode is a kind of machine code",
+          "A separate compiler that turns each line into C, then runs it",
+          "The operating system's built-in script runner"
+        ],
+        "answer": 0,
+        "explanation": "CPython's evaluation loop (in ceval.c) fetches each bytecode instruction and runs the C code for it."
+      }
+    },
+    {
+      "article": "chained-operators-python",
+      "section": "Chaining under the hood",
+      "anchor": "chaining-under-the-hood",
+      "type": "concept",
+      "title": "Why is `-3 < -2 < -1` True in Python but False in C?",
+      "takeaway": "Chained comparisons read like maths. Knowing exactly how they're evaluated avoids surprises like `3 > 2 == 1`.",
+      "body": [
+        "Python reads `a < b < c` as `(a < b) and (b < c)`, with `b` worked out only once. It also **short-circuits**: if `a < b` is false, it stops without evaluating `c`. C reads it left to right: `(a < b)` gives 1 or 0, then compares that number with `c`.",
+        "In the bytecode, the trick is a `DUP_TOP` that copies the middle value and a `ROT_THREE` that tucks the copy away for the second comparison. A `JUMP_IF_FALSE_OR_POP` does the short-circuit. Removing those few compiler lines turns Python into C-style comparison, which shows that's all there is to it."
+      ],
+      "example": "Python: `-3 < -2 < -1` → (-3 < -2) and (-2 < -1) → True. C: (-3 < -2) is 1, then 1 < -1 → False. And in Python, `3 > 2 == 1` means (3 > 2) and (2 == 1) → False, even though `(3 > 2) == 1` is True.",
+      "misconception": "\"`a < b < c` compares the result of `a < b` with `c`.\" In Python every operator in the chain links neighbouring values, including `==`, `in` and `is`, which can make mixed chains like `x == y in z` read very differently from how they look.",
+      "reference": {
+        "title": "official documentation",
+        "url": "https://docs.python.org/3/reference/expressions.html#comparisons"
+      },
+      "quiz": {
+        "question": "What does Python return for `3 > 2 == 1`?",
+        "options": [
+          "False",
+          "True",
+          "An error",
+          "1"
+        ],
+        "answer": 0,
+        "explanation": "It's read as (3 > 2) and (2 == 1). The second part is False, so the whole chain is False."
+      }
+    },
+    {
+      "article": "the-weird-walrus",
+      "section": "The hows and the whys",
+      "anchor": "the-hows-and-the-whys",
+      "type": "concept",
+      "title": "Why is `a := 10` a syntax error, but `(a := 10)` fine?",
+      "takeaway": "Whether code is allowed is decided by the grammar file, not by what makes sense. Reading the grammar answers \"why is this a syntax error?\".",
+      "body": [
+        "The walrus `:=` (Python 3.8+) assigns and returns a value in one expression: `while (cmd := input()) != \"exit\":`. Python's **grammar** (the rules file the parser is generated from) only allows a bare `:=` in certain spots, like right after `if` or `while`, or inside brackets. A plain statement `a := 10` matches no rule, so it's a `SyntaxError`, even though `(a := 10)` works.",
+        "The brackets in the `while` example are about **precedence**: without them, `cmd := input() != \"exit\"` would store the True/False result of the comparison in `cmd`, not the input. To prove the rule is only grammar, the author added one line to the grammar file, regenerated the parser, and `a := 10` worked like `=`."
+      ],
+      "example": "`if n := len(items) > 10:` sets `n` to True or False, not the length. `if (n := len(items)) > 10:` sets `n` to the length, then compares. Same symbols, different meaning, purely because of precedence.",
+      "misconception": "\"Syntax errors mean the code is meaningless.\" Sometimes the language designers just chose not to allow it, here so there aren't two equivalent ways to write a plain assignment.",
+      "reference": {
+        "title": "Grammar/Grammar",
+        "url": "https://github.com/python/cpython/blob/3.8/Grammar/Grammar"
+      },
+      "quiz": {
+        "question": "In `if n := len(items) > 10:`, what ends up in `n`?",
+        "options": [
+          "True or False, from the comparison",
+          "The length of `items` (a number)",
+          "The number 10, from the right side",
+          "Nothing, as it's a syntax error"
+        ],
+        "answer": 0,
+        "explanation": "`:=` binds more loosely than `>`, so the comparison runs first. Put brackets around `(n := len(items))` to store the length."
+      }
+    },
+    {
+      "article": "python-iterable-integers",
+      "section": "Iterators and Iterator Protocol",
+      "anchor": "iterators-and-iterator-protocol",
+      "type": "tradeoff",
+      "title": "What makes something loopable in Python, and why not integers?",
+      "takeaway": "The iterator protocol is behind every `for` loop, unpacking and comprehension, and adding it changes more than you'd expect.",
+      "body": [
+        "A `for` loop works on anything with `__iter__`, which returns an object with `__next__`; `__next__` gives the next item and raises `StopIteration` when done. In CPython, each type is a C struct of function \"slots\", and `__iter__` is the `tp_iter` slot. For `int` it's empty, hence `TypeError: 'int' object is not iterable`.",
+        "Filling that slot (so `for x in 7` loops 0 to 6, like `range(7)`) takes a few lines of C. But it breaks something else: unpacking uses iteration too. `a, b = 7` stops being a clear \"wrong type\" error and becomes \"too many values to unpack\", while `a, b = 2` would silently succeed with a = 0, b = 1."
+      ],
+      "example": "With iterable ints, `a, b = 2` gives a = 0, b = 1; `a, b = 3` raises \"too many values to unpack\". Two almost identical lines behave completely differently: a strong hint the feature doesn't belong.",
+      "misconception": "\"Adding a convenient feature can't hurt.\" Protocols like iteration are used in many places (unpacking, `in`, `list()`, `sum()`). Making something support one changes its behaviour everywhere that protocol is used.",
+      "reference": {
+        "title": "Iterator Protocol",
+        "url": "https://docs.python.org/3/c-api/iter.html"
+      },
+      "quiz": {
+        "question": "What makes an object usable in a `for` loop?",
+        "options": [
+          "Having `__iter__`, which returns an object with `__next__`",
+          "Having a `__len__` method that tells Python its size",
+          "Being a list, a tuple, a string or a dictionary",
+          "Subclassing Python's built-in `Iterable` base class"
+        ],
+        "answer": 0,
+        "explanation": "Any object implementing the iterator protocol works. No particular base class is required."
+      }
+    },
+    {
+      "article": "function-overloading",
+      "section": "Implementing Function Overloading in Python",
+      "anchor": "implementing-function-overloading-in-python",
+      "type": "pattern",
+      "title": "How can a decorator let two Python functions share one name?",
+      "takeaway": "Building overloading yourself shows what decorators really are: code that runs once, when a function is defined.",
+      "body": [
+        "Python has no **function overloading**: a second `def area(...)` simply replaces the first in the namespace dictionary. To fake it, use a **decorator**: a function that runs at definition time and returns something to use in place of the function.",
+        "The `@overload` decorator stores each function in its own registry, keyed by (module, class, name, number of arguments), and returns a callable wrapper. When called, the wrapper counts the arguments, builds the same key, and calls the matching function. For overloading by argument type, the standard library already has `functools.singledispatch`."
+      ],
+      "example": "`@overload def area(r)` and `@overload def area(l, b)` are stored under keys ending in 1 and 2. `area(7)` finds the 1-argument version (circle, about 153.9); `area(3, 4)` finds the 2-argument version (rectangle, 12).",
+      "misconception": "\"Decorators run every time the function is called.\" The decorator itself runs once, when the `def` runs. Only the wrapper it returns runs on each call.",
+      "reference": {
+        "title": "functools.singledispatch",
+        "url": "https://docs.python.org/3/library/functools.html#functools.singledispatch"
+      },
+      "quiz": {
+        "question": "What happens in plain Python when you define two functions named `area`?",
+        "options": [
+          "The second replaces the first in the namespace",
+          "Python picks one by counting the arguments",
+          "Python raises an error for the duplicate name",
+          "Both are kept and the first one always wins"
+        ],
+        "answer": 0,
+        "explanation": "A namespace is a dictionary from name to object, so the later definition overwrites the earlier one."
+      }
+    },
+    {
+      "article": "fsm-python",
+      "section": "Building a Finite State Machine",
+      "anchor": "building-a-finite-state-machine",
+      "type": "pattern",
+      "title": "How can paused functions model a state machine?",
+      "takeaway": "State machines show up in parsers, protocols, games and workflows. Coroutines make them read like the diagram.",
+      "body": [
+        "A **finite state machine** is always in exactly one state, and each input moves it to a next state by fixed rules, like a traffic light going green → yellow → red. Python **coroutines** fit nicely: a generator function paused at `x = yield` waits until someone calls `.send(value)`, then carries on from that exact spot with all its local variables intact.",
+        "Make each state a coroutine looping forever: wait for an input at `yield`, decide the next state, and set it. A small FSM class holds the current state and forwards each input to it. In the end, you check which state you're in, for example whether a string matched a pattern."
+      ],
+      "example": "For the pattern `ab*c`: the start state goes to q1 on \"a\"; q1 goes to q2 on \"b\" and q3 on \"c\"; q2 stays on \"b\" and goes to q3 on \"c\". Feed in \"abbbc\" one letter at a time and it ends in q3, a match. \"abca\" ends in a failure state.",
+      "misconception": "\"A paused coroutine is a background thread using CPU.\" It's just a stored function frame, doing nothing until you send it a value. Thousands of them cost only memory.",
+      "reference": {
+        "title": "Finite State Machines - Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/Finite-state_machine"
+      },
+      "quiz": {
+        "question": "What happens when you call `.send(\"b\")` on a coroutine paused at `x = yield`?",
+        "options": [
+          "It resumes with x = \"b\" and runs until the next `yield`",
+          "It starts a new thread to process \"b\" in the background",
+          "It restarts the function from the top with \"b\" as input",
+          "It adds \"b\" to a queue to be handled at some later time"
+        ],
+        "answer": 0,
+        "explanation": "The value becomes the result of the paused `yield` expression, and the function continues from exactly that point."
+      }
+    }
+  ]
+}

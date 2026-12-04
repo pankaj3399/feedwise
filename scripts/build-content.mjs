@@ -23,6 +23,14 @@ for (const concept of concepts) {
   conceptsByArticle.get(concept.article).push(concept);
 }
 
+// Essays deliberately left out of the feed, each with a one-line reason.
+let excluded = {};
+try {
+  excluded = JSON.parse(await fs.readFile(path.join(OUT, "excluded-essays.json"), "utf8"));
+} catch {
+  // Nothing excluded.
+}
+
 // Learning tracks: ordered, problem-first cards that replace an essay's
 // concept cards. One track file per topic in content/tracks/.
 const trackCardsByArticle = new Map();
@@ -36,6 +44,7 @@ const tracks = [];
     // No tracks yet.
   }
   const trackErrors = [];
+  const trackOwner = new Map();
   let trackLinks = {};
   try {
     trackLinks = JSON.parse(
@@ -57,15 +66,19 @@ const tracks = [];
       if (!q || q.options?.length !== 4 || !(q.answer >= 0 && q.answer < 4)) {
         trackErrors.push(`${where}: quiz needs 4 options and a valid answer`);
       }
-      if (trackCardsByArticle.has(card.article)) trackErrors.push(`${where}: essay already in a track`);
+      const owner = trackOwner.get(card.article);
+      if (owner && owner !== track.id) trackErrors.push(`${where}: essay already in track ${owner}`);
+      trackOwner.set(card.article, track.id);
+      const n = (trackCardsByArticle.get(card.article)?.length ?? 0) + 1;
       if (card.reference && Object.keys(trackLinks).length && !(trackLinks[card.article] ?? []).some((l) => l.url === card.reference.url)) {
         trackErrors.push(`${where}: reference URL is not one the essay cites`);
       }
       const blocks = card.body.map((text) => ({ type: "p", text: text.replace(/\s+/g, " ").trim() }));
       const previous = index > 0 ? track.cards[index - 1].title : null;
-      trackCardsByArticle.set(card.article, [
+      if (!trackCardsByArticle.has(card.article)) trackCardsByArticle.set(card.article, []);
+      trackCardsByArticle.get(card.article).push(
         {
-          id: `${card.article}--track-1`,
+          id: `${card.article}--track-${n}`,
           article: card.article,
           title: card.title,
           type: card.type,
@@ -88,7 +101,7 @@ const tracks = [];
             ? `Step ${index + 1} of ${total} in ${track.title}. Builds on: ${previous}`
             : `Step 1 of ${total} in ${track.title}. Start here.`,
         },
-      ]);
+      );
     });
   }
   if (trackErrors.length) {
@@ -806,8 +819,8 @@ for (const file of files.sort()) {
   });
 
   const trackCards = trackCardsByArticle.get(slug);
-  if (trackCards) {
-    ideas.push(...trackCards);
+  if (trackCards || excluded[slug]) {
+    if (trackCards) ideas.push(...trackCards);
     corpus[slug] = {
       title,
       date,
@@ -877,6 +890,12 @@ for (const file of files.sort()) {
     categoryLabel,
     blocks: blocks.filter((b) => b.type === "p" || b.type === "list"),
   };
+}
+
+{
+  const uncovered = Object.keys(corpus).filter((slug) => !trackCardsByArticle.has(slug) && !excluded[slug]);
+  if (process.env.SHOW_UNCOVERED) console.log(uncovered.join(" "));
+  console.log(`tracks ${tracks.length}, essays in tracks ${trackCardsByArticle.size}, excluded ${Object.keys(excluded).length}, still on old cards ${uncovered.length}`);
 }
 
 // de-dupe ids (articles are unique, but keep ids stable and unique)

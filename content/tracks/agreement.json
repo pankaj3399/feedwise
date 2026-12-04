@@ -1,0 +1,234 @@
+{
+  "id": "agreement",
+  "title": "Failure, time & agreement",
+  "summary": "Why machines can't trust the network or their clocks, how they notice each other dying, and how they still agree on one answer.",
+  "category": "distributed-systems",
+  "cards": [
+    {
+      "article": "mistaken-beliefs-of-distributed-systems",
+      "section": null,
+      "anchor": "",
+      "type": "failure",
+      "title": "What do engineers wrongly assume about the network?",
+      "takeaway": "Most bugs in systems that talk over a network come from quietly assuming one of these is true.",
+      "body": [
+        "Calling a function in your own program always works and takes almost no time. Calling another machine looks the same in code, but it isn't. Back in the 1990s, engineers at Sun listed the false beliefs newcomers bring with them, the **fallacies of distributed computing**: the network is reliable, delay is zero, bandwidth is unlimited, the network is secure, the layout never changes, there's one admin, moving data is free, and every link is the same.",
+        "The first two cause the most damage. A request over the network can fail, be slow, or succeed while the reply gets lost, so you can't tell what happened. Every remote call needs a timeout, a retry plan, and an answer to \"what if it ran twice?\""
+      ],
+      "example": "Your service asks the payment service to charge ₹999. After 5 seconds, no reply. Did the charge fail, or did it succeed and the reply get lost? Retry blindly and the customer may pay twice. The fix is to send a unique request ID with the charge, so the payment service can spot a repeat and ignore it.",
+      "misconception": "\"Our servers are in the same data centre, so the network is basically reliable.\" Switches restart, links get congested and packets drop even inside one building. Short distances make failures rarer, not impossible.",
+      "reference": { "title": "Fallacies of distributed computing", "url": "https://en.wikipedia.org/wiki/Fallacies_of_distributed_computing" },
+      "quiz": {
+        "question": "A call to another service times out. What do you actually know?",
+        "options": [
+          "Nothing for sure: it may have failed, or done the work and lost the reply",
+          "The request failed, so it is always safe to simply send it again",
+          "The other service is down and should be taken out of rotation now",
+          "The request never reached the other service in the first place"
+        ],
+        "answer": 0,
+        "explanation": "A timeout only says you didn't get an answer in time. The work may or may not have happened, which is why retries need to be safe to repeat."
+      }
+    },
+    {
+      "article": "monolith-is-distributed-system",
+      "section": "Database Is A Global Variable",
+      "anchor": "database-is-a-global-variable",
+      "type": "failure",
+      "title": "How can a single-app monolith have the same problems as microservices?",
+      "takeaway": "If renaming a column breaks a part of the app you didn't know about, your monolith is already a distributed system in disguise.",
+      "body": [
+        "In microservices, teams agree on how services talk (an API), and break things when they change it without warning. A monolith with one shared database has the same problem, just hidden. Any part of the code can read any table, so the database layout quietly becomes the agreement, with no version number and no list of who depends on it. It behaves like one giant **global variable**.",
+        "The same goes for long chains of function calls (one slow step slows everything), shared \"utility\" classes everyone depends on, and one big deploy where everyone's changes ship together. None of this means you should split into microservices. It means drawing real boundaries inside the monolith: each module owns its tables, and others go through its code, not straight to the tables."
+      ],
+      "example": "You rename `orders.total` to `orders.amount` and update the three places that obviously use it. The analytics module, which read `orders` directly to skip the service layer, breaks at night when its report runs. In a well-bounded monolith, analytics would have asked the orders module, and the rename would have been a change inside one module.",
+      "misconception": "\"Monolith or microservices is the important choice.\" Boundaries matter more than how you deploy. A tidy monolith beats tangled microservices, and a tangled monolith has the costs of a distributed system without the benefits.",
+      "quiz": {
+        "question": "Which practice best stops one module's changes from silently breaking others in a monolith?",
+        "options": [
+          "Each module owns its tables, and others go through its code to read them",
+          "All modules share one data-access library, so table names change in one spot",
+          "Every module is free to read any table directly, so nothing has to wait",
+          "Database columns are never renamed or removed once the app is in production"
+        ],
+        "answer": 0,
+        "explanation": "Owning data per module turns hidden coupling through tables into a visible interface you can change safely."
+      }
+    },
+    {
+      "article": "heartbeats-in-distributed-systems",
+      "section": "Deciding Heartbeat Intervals and Timeouts",
+      "anchor": "deciding-heartbeat-intervals-and-timeouts",
+      "type": "tradeoff",
+      "title": "How does a system tell a dead server from a slow one?",
+      "takeaway": "Every failover, load balancer and cluster manager depends on this, and getting it wrong causes outages of its own.",
+      "body": [
+        "Each server regularly sends a tiny \"I'm alive\" message, a **heartbeat**, say every 2 seconds. If the monitor hears nothing for long enough, it assumes the server is dead. The hard part is \"long enough\". A short timeout catches crashes quickly but mistakes a brief pause (a busy network, a garbage-collection pause) for death. A long one avoids false alarms but keeps sending traffic to a dead server.",
+        "Common practice: wait for several missed heartbeats in a row, not just one; set the timeout well above the normal round trip. In big clusters, one central monitor becomes a bottleneck, so servers **gossip** instead: each one swaps its list of who's alive with a few random others every second, and the news spreads."
+      ],
+      "example": "Heartbeats every 2 seconds, declared dead after 3 misses, means a crashed server is noticed within about 6 seconds, while one lost packet doesn't trigger anything. Kubernetes nodes report every 10 seconds and are marked NotReady after 40 seconds of silence. Cassandra nodes each gossip with up to 3 others every second.",
+      "misconception": "\"No heartbeat means the server is down.\" It may be fine and simply cut off from you. If both sides of a network split think the other is dead, both may take charge. That's why actions like electing a leader require a majority (a **quorum**): only one side can have it.",
+      "quiz": {
+        "question": "A 5-node cluster splits into a group of 3 and a group of 2. Each group stops hearing the other. What should happen?",
+        "options": [
+          "Only the group of 3 keeps taking writes, since it holds a majority",
+          "Both groups keep taking writes, and they merge again afterwards",
+          "Both groups stop all writes until every node can hear every other",
+          "The group with the older leader carries on, and the other stops"
+        ],
+        "answer": 0,
+        "explanation": "Requiring a majority (3 of 5) means at most one side can act, which prevents two leaders from accepting conflicting writes."
+      }
+    },
+    {
+      "article": "phi-accrual",
+      "section": "Phi Accrual Failure Detection",
+      "anchor": "phi-accrual-failure-detection",
+      "type": "pattern",
+      "title": "How can a failure detector adjust itself to a flaky network?",
+      "takeaway": "A fixed timeout is always wrong somewhere. This is how Cassandra and Akka avoid choosing one.",
+      "body": [
+        "A fixed timeout gives a yes/no answer: \"no heartbeat for 10 seconds, so dead\". But networks differ, and change over the day. The **phi accrual** detector instead remembers how far apart recent heartbeats arrived, and from that works out how unusual the current silence is.",
+        "It turns that into a suspicion score, **φ (phi)**, that keeps rising the longer the silence lasts. φ = 1 means roughly a 10% chance of being wrong if you call the server dead now; φ = 2 means 1%; φ = 3 means 0.1%. On a jittery network, late heartbeats are normal, so φ rises slowly. On a steady one, the same silence is suspicious, so φ rises fast. Each application picks its own threshold, and can even take different actions at different levels."
+      ],
+      "example": "On a calm network, heartbeats arrive every 1,000 ms ± 20 ms, so a 1,500 ms gap pushes φ very high. On a busy link where gaps vary from 800 to 2,000 ms, the same 1,500 ms gap barely moves φ. Cassandra marks a node down at φ = 8, meaning it would be wrong only about once in 100 million times.",
+      "misconception": "\"A smarter detector can know for sure that a server is dead.\" No detector can tell \"crashed\" from \"very slow\". Phi accrual just puts a number on how confident you can be, so you choose the risk instead of guessing a timeout.",
+      "reference": { "title": "paper", "url": "https://pdfs.semanticscholar.org/11ae/4c0c0d0c36dc177c1fff5eb84fa49aa3e1a8.pdf" },
+      "quiz": {
+        "question": "With phi accrual, a 3-second silence makes φ jump high on one link but stay low on another. Why?",
+        "options": [
+          "φ is judged against how regular each link's past heartbeats were",
+          "Each link is given its own fixed timeout by the person running it",
+          "φ only rises on links that have already lost a server in the past",
+          "The busier link sends its heartbeats more often than the quiet one"
+        ],
+        "answer": 0,
+        "explanation": "The detector learns the normal spread of gaps per link. A gap that's unusual for a steady link is ordinary for a jittery one."
+      }
+    },
+    {
+      "article": "clock-sync-nightmare",
+      "section": "Why Clock Skew Breaks Things",
+      "anchor": "why-clock-skew-breaks-things",
+      "type": "failure",
+      "title": "Why can't two servers agree on what time it is?",
+      "takeaway": "Any time you compare timestamps from two machines, to order events, expire caches or pick the \"latest\" write, this bites.",
+      "body": [
+        "Each computer keeps time with a small quartz crystal, and no two tick at exactly the same speed. Heat alone can make one drift by about 110 seconds a year. So two machines started together drift apart: hundreds of milliseconds in a day, seconds in a month. **NTP** keeps correcting them against better clocks, but over the internet it's only good to tens of milliseconds, because it has to guess how long its own messages took.",
+        "So a timestamp from machine A and one from machine B can't be compared reliably when they're close together. Events can appear in the wrong order, and \"last write wins\" can keep the older write. Clocks can even jump backwards when NTP corrects them, which breaks code that measures time with them."
+      ],
+      "example": "A customer deposits money at a branch whose server, A, is correct, then withdraws at branch B, whose clock is 300 ms behind. The withdrawal gets an earlier timestamp than the deposit. A report sorted by time shows money taken out before it was put in. In builds, a server clock ahead of yours can make `make` think a file you just edited is older than its compiled output, and skip rebuilding it.",
+      "misconception": "\"Use the system clock to measure how long something took.\" If NTP adjusts it mid-way, you can get a negative duration. Measure durations with a **monotonic** clock (like `time.monotonic()` in Python), which only ever moves forward.",
+      "reference": { "title": "Lamport timestamps", "url": "https://en.wikipedia.org/wiki/Lamport_timestamp" },
+      "quiz": {
+        "question": "Your code measures a request's duration as `end_wall_time - start_wall_time` and sometimes gets a negative number. Why?",
+        "options": [
+          "The wall clock was adjusted backwards between the two readings",
+          "The request finished before it started, because of retrying",
+          "The two readings were taken on two different CPU cores at once",
+          "Wall-clock times are rounded off to the nearest second or so"
+        ],
+        "answer": 0,
+        "explanation": "NTP can step the wall clock back. A monotonic clock never goes backwards, so use it for measuring durations."
+      }
+    },
+    {
+      "article": "clock-sync-nightmare",
+      "section": "Logical clocks and causality",
+      "anchor": "logical-clocks-and-causality",
+      "type": "pattern",
+      "title": "How do you put events in order without trusting any clock?",
+      "takeaway": "When you need \"what happened before what\" across machines, counters beat clocks.",
+      "body": [
+        "Often you don't need the real time, just the order. A **Lamport clock** is a counter on each machine: add 1 before each event, attach the counter to every message, and when you receive one, jump your counter past the number in it. If A caused B (say A sent the message B reacted to), A always gets the smaller number. But a smaller number alone doesn't prove A caused B; they might be unrelated.",
+        "**Vector clocks** keep one counter per machine, which can also tell you when two events were independent (concurrent), at the cost of a list that grows with the number of machines. Databases that need real time and correct order mix the two: Google Spanner uses GPS and atomic clocks and simply waits out the uncertainty (about 7 ms); CockroachDB uses **hybrid logical clocks**, real time plus a counter."
+      ],
+      "example": "Machine A's counter is 4; it sends a message stamped 5. Machine B's counter was 2; on receiving, it sets its counter to max(2, 5) + 1 = 6. Anything B does next is numbered after A's message, even if B's wall clock is an hour behind.",
+      "misconception": "\"A lower Lamport number means it happened first.\" Only for events linked by messages. Two events on machines that never talked may be numbered 5 and 7 with no real order between them; telling those apart needs vector clocks.",
+      "reference": { "title": "Lamport timestamps", "url": "https://en.wikipedia.org/wiki/Lamport_timestamp" },
+      "quiz": {
+        "question": "A machine's Lamport counter is 10. It receives a message stamped 4. What is its counter after receiving?",
+        "options": ["11", "5", "14", "10"],
+        "answer": 0,
+        "explanation": "Take the larger of your own counter and the message's (10), then add 1."
+      }
+    },
+    {
+      "article": "why-consensus",
+      "section": "Why Agreement is Hard",
+      "anchor": "why-agreement-is-hard",
+      "type": "concept",
+      "title": "Why is getting a few servers to agree so hard?",
+      "takeaway": "Choosing a leader, committing across shards and storing cluster settings all need servers to agree, and simple tricks don't survive failures.",
+      "body": [
+        "\"Just let one server decide\" fails when it crashes. \"Use timestamps\" fails because clocks disagree. \"Take a vote\" fails when the network splits and each side thinks it's the majority, or when votes arrive late or never. Messages can be delayed, reordered or lost, and servers can crash and come back.",
+        "A **consensus algorithm**, like Paxos or Raft, gets the working servers to agree on one value despite all that. It promises **safety** (no two servers ever decide differently) and aims for **liveness** (a decision is eventually made). This is what's underneath etcd in Kubernetes, Kafka's KRaft, leader election in databases and Google Spanner."
+      ],
+      "example": "An account holds $1,000 on three servers that can each take withdrawals. At the same moment, $800 is taken through server A and $500 through server B. Each sees enough money and says yes, and the account goes $300 below zero. With consensus, the servers first agree on one order for the two withdrawals, so the second one sees $200 left and is refused.",
+      "misconception": "\"Consensus guarantees things always keep moving.\" Safety is guaranteed, but if too many servers fail or the network stays split, the system stops making decisions rather than make a wrong one. That pause is the design working.",
+      "quiz": {
+        "question": "A 5-server Raft cluster loses 3 servers. What happens?",
+        "options": [
+          "It stops accepting writes, because no majority is left to agree",
+          "The 2 remaining servers carry on and catch the others up later",
+          "It switches to one-server mode and accepts writes on its own",
+          "It accepts writes but marks them as possibly wrong for later"
+        ],
+        "answer": 0,
+        "explanation": "Agreement needs a majority (3 of 5). With only 2, it pauses instead of risking two different decisions."
+      }
+    },
+    {
+      "article": "multi-paxos",
+      "section": "Paxos to Multi-Paxos",
+      "anchor": "paxos-to-multi-paxos",
+      "type": "concept",
+      "title": "How does Paxos get servers to agree on one order of writes?",
+      "takeaway": "Paxos and its cousin Raft sit under Spanner, etcd and many databases. This is the core idea in plain terms.",
+      "body": [
+        "Think of friends picking a restaurant over a laggy group chat. Each suggestion gets a number. Rule: once you've seen suggestion #10, ignore anything numbered lower. Paxos has two rounds. First, a proposer says \"I'm proposal #10, will you listen?\" and a majority promise to ignore anything lower; they also tell it about any value they've already accepted, which it must then propose instead of its own. Second, it asks the majority to accept the value. Once a majority accept, it's decided.",
+        "Databases need a whole sequence of decisions (a log), not one. **Multi-Paxos** keeps one stable leader that does the first round once, then for each new write runs only the second round. That halves the messages per write. Every server applies the log in the same order, so they all end up with the same data."
+      ],
+      "example": "In a 5-server group, the leader sends \"write #812: move $100 from A to B\" to all 5, and it's committed when 3 reply. Two servers can be down and writes still go through. If the leader dies, another server starts round one with a higher number and learns any half-finished writes from the replies, so nothing committed is lost.",
+      "misconception": "\"Why not require every server to agree?\" Then one dead server would stop everything. Any two majorities always share at least one server, and that shared server is enough to stop two conflicting decisions.",
+      "reference": { "title": "1989 paper", "url": "https://lamport.azurewebsites.net/pubs/lamport-paxos.pdf" },
+      "quiz": {
+        "question": "Why does Multi-Paxos need about half the messages per write that basic Paxos does?",
+        "options": [
+          "A stable leader does the \"promise\" round once and reuses it for many writes",
+          "It only sends each write to half the servers, instead of to every server",
+          "It skips writing to disk and keeps the whole log in memory instead",
+          "It waits for every server to reply, so it never has to retry a write"
+        ],
+        "answer": 0,
+        "explanation": "With one leader, the first round (getting promises) happens only when leadership changes. Each write then needs just the accept round."
+      }
+    },
+    {
+      "article": "temporal-primer",
+      "section": "How Durability Actually Works",
+      "anchor": "how-durability-actually-works",
+      "type": "concept",
+      "title": "How can code survive a crash halfway through a 10-step process?",
+      "takeaway": "Any multi-step process (charge, provision, email, bill) eventually crashes in the middle. This is the cleanest way to make it finish.",
+      "body": [
+        "Charge a card, set up an account, send an email: if the server dies after step 1, a naive retry charges the card again. **Temporal** (a \"durable execution\" platform) splits your code in two. The **workflow** only decides what happens next. **Activities** do the real work (call APIs, write databases). Every time an activity finishes, its result is written to a permanent history.",
+        "After a crash, a new worker re-runs the workflow from the top, but each activity that already has a result in the history isn't run again; the saved result is handed back instead. So the code \"fast-forwards\" to where it stopped and carries on. That's also why workflow code must give the same decisions every time it's replayed: no reading the clock, no random numbers, no direct network calls; those go in activities."
+      ],
+      "example": "A workflow charges a payment (done, result saved), then the worker crashes during \"provision server\". A new worker replays: `charge_payment` returns the saved result instantly without charging again, and `provision_server` runs for real. The workflow can even sleep for 30 days in a durable timer, using nothing while it waits.",
+      "misconception": "\"I can edit a workflow's code freely, it's just a function.\" Workflows that are already running will replay with your new code. If you reorder or rename steps, the replay no longer matches the history and they fail. Changing workflow code needs versioning, like a database migration.",
+      "reference": { "title": "durable execution", "url": "https://docs.temporal.io/concepts/what-is-durable-execution" },
+      "quiz": {
+        "question": "Why can't Temporal workflow code call `random.random()` or read the current time directly?",
+        "options": [
+          "On replay it must make exactly the same decisions, and these values change",
+          "These calls are too slow, and workflows are only allowed to run fast code",
+          "Workflows run without an operating system, so these calls are unavailable",
+          "Temporal bans them for security reasons, to keep workflows from leaking data"
+        ],
+        "answer": 0,
+        "explanation": "Recovery works by replaying the workflow against its history. A different random number or time could take a different path and no longer match."
+      }
+    }
+  ]
+}

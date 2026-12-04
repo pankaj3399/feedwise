@@ -289,10 +289,12 @@ for (const [slug, list] of Object.entries(byArticle)) {
   const conceptual = [];
   for (const file of files) {
     const track = JSON.parse(await fs.readFile(path.join(trackDir, file), "utf8"));
+    const seen = {};
     for (const card of track.cards) {
       covered.add(card.article);
+      const n = (seen[card.article] = (seen[card.article] ?? 0) + 1);
       if (!card.quiz) continue;
-      const id = `${card.article}-c1`;
+      const id = `${card.article}-c${n}`;
       const correct = card.quiz.options[card.quiz.answer];
       const { options, answer } = shuffleOptions(
         correct,
@@ -301,7 +303,7 @@ for (const [slug, list] of Object.entries(byArticle)) {
       );
       conceptual.push({
         id,
-        ideaId: `${card.article}--track-1`,
+        ideaId: `${card.article}--track-${n}`,
         article: card.article,
         question: card.quiz.question,
         options,

@@ -1,0 +1,203 @@
+{
+  "id": "scaling",
+  "title": "Scaling out: splitting data across machines",
+  "summary": "When one machine isn't enough: how data is split up, how keys find their machine, what breaks when you add machines, and why big systems accept slightly stale data.",
+  "category": "distributed-systems",
+  "cards": [
+    {
+      "article": "data-partitioning",
+      "section": "Why do we partition?",
+      "anchor": "why-do-we-partition",
+      "type": "concept",
+      "title": "What do you do when one database can't handle all the saves?",
+      "takeaway": "Read replicas help with reading. When saves are the problem, you have to split the data itself.",
+      "body": [
+        "Replicas (from the replication track) give you more copies of the same data, so more people can read. But every save still goes to one boss. To spread the saves, you cut the data into pieces, each with its own boss: this is **partitioning** (also called **sharding**). Every record lives in exactly one piece, chosen by a key such as the user ID.",
+        "A query about one user now only touches that user's piece, which is a fraction of the size. Saves are spread across all the bosses. And if one machine dies, you lose a fraction of the data, not all of it. You still replicate each piece, so even that fraction can be recovered."
+      ],
+      "example": "A 100 GB database with 100 million rows is split by `user_id` into 4 pieces of about 25 million rows. \"How many posts has user 42 written?\" goes to one piece. \"How many posts were written yesterday?\" must ask all 4 pieces and add up the answers.",
+      "misconception": "\"Partitioning and replication are the same thing.\" Partitioning splits data, so each piece is different. Replication copies data, so each copy is the same. Real systems do both: split into pieces, then copy each piece.",
+      "quiz": {
+        "question": "Your database is split into 4 pieces by `user_id`. Which query is expensive?",
+        "options": [
+          "Count all posts written yesterday, across every user",
+          "Get all of user 42's posts, sorted from newest to oldest",
+          "Update user 42's profile picture to a newly uploaded one",
+          "Count how many posts user 42 has written in total so far"
+        ],
+        "answer": 0,
+        "explanation": "Queries about one user hit one piece. A question about all users has to ask every piece and combine the answers."
+      }
+    },
+    {
+      "article": "some-data-partitioning-strategies-for-distributed-data-stores",
+      "section": "Ways of Partitioning Data",
+      "anchor": "ways-of-partitioning-data",
+      "type": "tradeoff",
+      "title": "Split data by ranges or by hash: which one creates a hot spot?",
+      "takeaway": "Splitting only helps if the work spreads evenly. The way you split decides whether one machine ends up doing everything.",
+      "body": [
+        "**Range** splitting gives each piece a continuous range, like names A–F, G–L, and so on. Ranges keep neighbours together, so \"everything between X and Y\" is quick. But if new data always lands in the same range, one piece does all the work: a **hot partition**.",
+        "**Hash** splitting runs the key through a hash function, which scatters keys evenly and at random across pieces. Load spreads well, but neighbouring keys end up far apart, so a range query must ask every piece. Systems like DynamoDB combine both: hash on one key to pick the piece, then keep rows sorted by a second key inside it."
+      ],
+      "example": "Thousands of sensors send readings, split into one piece per day. Today's piece takes every single write while the others sit idle. Split by `hash(sensor_id)` instead and writes spread evenly. To still query \"sensor 17 between 9:00 and 10:00\" quickly, hash on `sensor_id` and sort by time within each piece.",
+      "misconception": "\"Hashing solves hot spots completely.\" It spreads different keys evenly, but a single very busy key (one celebrity's account, say) still lands on one piece.",
+      "reference": {
+        "title": "Amazon’s DynamoDB",
+        "url": "https://aws.amazon.com/dynamodb/"
+      },
+      "quiz": {
+        "question": "An events table is split by the date of each event. Writes are slow even though there are 30 pieces. Why?",
+        "options": [
+          "All new events land in today's piece, so one machine takes every write",
+          "Dates are too short to be used as keys, so the pieces end up unbalanced",
+          "Range splitting stops the pieces from being replicated to other machines",
+          "Thirty pieces are too many, so each write has to update all of them"
+        ],
+        "answer": 0,
+        "explanation": "With ranges by time, the newest range gets all the new data: a hot partition. Hashing on another key spreads it out."
+      }
+    },
+    {
+      "article": "consistent-hashing",
+      "section": "Consistent Hashing",
+      "anchor": "consistent-hashing",
+      "type": "pattern",
+      "title": "Why does adding one server force you to move almost all your data?",
+      "takeaway": "You'll need this whenever servers are added or removed: caches, databases and load balancers all use it.",
+      "body": [
+        "The simple way to pick a server is `hash(key) mod N`. It spreads keys well, until N changes. Going from 5 to 6 servers changes the answer for most keys, so most of the data has to move.",
+        "**Consistent hashing** fixes this. Picture a huge clock face. Each server is placed at a spot on it by hashing its name. Each key is hashed to a spot too, and belongs to the next server clockwise. Adding a server only takes over keys from the one server right after it; everything else stays put. On average only about 1/N of the keys move. Lookups are fast: keep the server positions in a sorted list and binary-search it."
+      ],
+      "example": "With 5 servers and `mod 5`, growing to 7 servers with `mod 7` sends about 6 in every 7 keys to a new server (in the essay's example, all 5 files moved). With consistent hashing, adding the 6th server moves roughly one-sixth of the keys, all from a single neighbour.",
+      "misconception": "\"One spot per server is enough.\" With few servers, the gaps on the clock are uneven, so some servers get far more keys. Real systems give each server many spots (**virtual nodes**) to even things out.",
+      "reference": {
+        "title": "Dynamo: Amazon’s Highly Available Key-value Store",
+        "url": "https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf"
+      },
+      "quiz": {
+        "question": "A cache cluster uses `hash(key) mod N`. You add one server and the database is suddenly flooded. Why?",
+        "options": [
+          "Changing N sends most keys to a different server, so most lookups miss",
+          "The new server starts empty, so a few of its keys miss for a while",
+          "The hash function gets slower as servers are added, so lookups time out",
+          "Adding a server forces every cache to clear itself before taking keys"
+        ],
+        "answer": 0,
+        "explanation": "With mod N, nearly every key's server changes, so almost the whole cache misses at once. Consistent hashing moves only about 1/N of the keys."
+      }
+    },
+    {
+      "article": "how-indexes-work-on-partitioned-and-sharded-data",
+      "section": "Indexing",
+      "anchor": "indexing",
+      "type": "tradeoff",
+      "title": "How do you search split-up data by something other than its key?",
+      "takeaway": "As soon as you split data, any query on a different column has to ask every piece, unless you pick the right kind of index.",
+      "body": [
+        "Movies split by `id` are quick to fetch by id. But \"all Crime movies\" could be in any piece. One option is a **local index**: each piece indexes only its own movies. Updating it is cheap and stays on one machine, but a search by genre still has to ask every piece and merge the answers.",
+        "The other option is a **global index**: the index itself is split by genre, so all Crime entries live together and one piece answers the question. The catch is that a single movie save now updates the data on one machine and the index on another. Doing both together is slow, so global indexes are usually updated a moment later, and can briefly be out of date."
+      ],
+      "example": "DynamoDB offers both. A local index on `year` inside a table split by `genre` answers \"Crime movies from 1994\" from one piece. A global index on `genre` over a table split by `id` answers \"all Crime movies\" from one piece, but a movie saved a second ago may not show up yet.",
+      "misconception": "\"An index always gives up-to-date results.\" On one machine, yes. A global index on split data is usually copied over in the background, so it behaves like a replica: fast, but sometimes a little behind.",
+      "reference": {
+        "title": "AWS’s DynamoDB",
+        "url": "https://aws.amazon.com/dynamodb/"
+      },
+      "quiz": {
+        "question": "Orders are split by `order_id`. You add a global index on `customer_id`. What do you give up?",
+        "options": [
+          "A new order may not appear in that customer's list for a moment",
+          "Looking an order up by its `order_id` now has to ask every piece",
+          "Saving an order now needs a lock on every piece of the table",
+          "Searching by customer still has to ask every piece and merge results"
+        ],
+        "answer": 0,
+        "explanation": "The global index lives on other machines and is normally updated in the background, so it can lag briefly. In return, a customer search hits one piece."
+      }
+    },
+    {
+      "article": "kafka-partitions",
+      "section": "The Key Ordering Problem",
+      "anchor": "the-key-ordering-problem",
+      "type": "failure",
+      "title": "What breaks when you add partitions to a Kafka topic?",
+      "takeaway": "Adding partitions takes seconds, but it can silently break the \"same key, same order\" promise your consumers rely on.",
+      "body": [
+        "A Kafka topic is split into partitions, and messages with the same key always go to the same partition (picked by hashing the key, mod the partition count), so they're read in order. More partitions mean more consumers can read in parallel: a group can't have more active consumers than partitions.",
+        "When you add partitions, old messages stay where they are and the new partitions start empty. But the mod changes, so many keys now go to a different partition than before. For a while, one user's old events sit in one partition and their new events in another, possibly read by two different consumers, so their order is no longer guaranteed. Kafka can't reduce partitions later either."
+      ],
+      "example": "With 4 partitions, a key whose hash is 1003 goes to partition 3 (1003 mod 4). After growing to 6, it goes to partition 1 (1003 mod 6). If consumer A is still working through that user's old events in partition 3 while consumer B starts their new events in partition 1, a \"cancel order\" might be processed before the \"place order\" it refers to.",
+      "misconception": "\"Kafka moves existing messages into the new partitions.\" It never does. To truly re-spread data, or to keep strict per-key order, create a new topic with more partitions and move over to it. It's easier still to start with more partitions than you need.",
+      "reference": {
+        "title": "Murmur2 hashing algorithm",
+        "url": "https://en.wikipedia.org/wiki/MurmurHash"
+      },
+      "quiz": {
+        "question": "A topic of per-user events goes from 4 to 8 partitions. What can now go wrong?",
+        "options": [
+          "One user's new events can be read before their older ones",
+          "Old messages get moved, so some of them are read twice",
+          "Consumers stop reading until every partition is equal in size",
+          "Messages with no key at all are dropped during the change"
+        ],
+        "answer": 0,
+        "explanation": "New messages for a key may go to a different partition than its old ones, which another consumer may read first. Old messages don't move."
+      }
+    },
+    {
+      "article": "eventual-consistency",
+      "section": "The CAP Theorem: The Fundamental Trade-off",
+      "anchor": "the-cap-theorem-the-fundamental-trade-off",
+      "type": "tradeoff",
+      "title": "Why do most big systems accept data that's slightly out of date?",
+      "takeaway": "Every time you spread data across regions, you choose between \"always correct\" and \"always fast and available\". Most systems choose the second.",
+      "body": [
+        "**Strong consistency** means everyone sees a change the moment it's saved. That needs every copy to agree before saying \"Saved!\", so each save waits for the furthest copy. A round trip from New York to Tokyo is about 200 ms even at light speed. **Eventual consistency** says \"Saved!\" right away and lets other copies catch up shortly after.",
+        "The **CAP theorem** explains the hard case: when the network between copies breaks, you must either refuse requests (stay consistent) or keep answering with possibly old data (stay available). Feeds, likes, DNS and CDNs choose to keep answering. Money is different: balances and payments need strong consistency, even if it's slower."
+      ],
+      "example": "You post a photo: you see it instantly (read-your-writes, from the replication track), while friends on other continents see it a few seconds later. Nobody notices. A bank transfer, though, must not let two cash machines on different continents both spend the same ₹1,000.",
+      "misconception": "\"CAP means you always get to pick only 2 of 3.\" CAP only forces a choice while the network is broken. The rest of the time, the real trade-off is speed: waiting for faraway copies makes every request slower.",
+      "quiz": {
+        "question": "A link between your US and EU data centres breaks. Under CAP, what are your real choices?",
+        "options": [
+          "Refuse some requests to stay correct, or answer with possibly old data",
+          "Keep everything correct and available by sending traffic another way",
+          "Wait for the link to come back, since nothing can happen until then",
+          "Switch every request over to strong consistency until the link is fixed"
+        ],
+        "answer": 0,
+        "explanation": "During a network break, a system can't both answer every request and guarantee every answer is up to date. It must give up one."
+      }
+    },
+    {
+      "article": "wtf-the-who-to-follow-service-at-twitter",
+      "section": "Three interesting things",
+      "anchor": "three-interesting-things",
+      "type": "tradeoff",
+      "title": "When is one big machine better than a cluster?",
+      "takeaway": "Before splitting data across machines (this whole track), ask whether it still fits on one. Twitter's answer, for years, was yes.",
+      "body": [
+        "Twitter's first \"Who to Follow\" service kept the entire follow graph, every user and who they follow, in the memory of a single server, using a compact in-house graph library called **Cassovary**. No splitting, no network hops between machines, no partial failures to handle. Looking at the graph took microseconds instead of milliseconds.",
+        "Recommendations came from walking the graph: start at you, hop randomly along follow links many times, and count who you keep landing on (**random walks**), then rank influential accounts with an algorithm called **SALSA**. It worked through Twitter's fastest growth. Only when the graph outgrew one machine's memory did they rebuild it as a distributed system."
+      ],
+      "example": "A graph of 200 million users with 20 billion follow links, stored as compact arrays of 4-byte IDs, needs about 80 GB of memory: one large server. Spread across 50 machines instead, every random walk would cross the network at almost every step.",
+      "misconception": "\"Serious scale means you must start distributed.\" Distributed systems bring every problem in this course: partitions, lag, consensus. If your data fits on one machine, staying there is often faster and simpler. Plan the rewrite for when it stops fitting, rather than paying for it up front.",
+      "reference": {
+        "title": "Paper Notes - WTF - The Who to Follow Service at Twitter",
+        "url": "https://drive.google.com/file/d/1eqCoRfR9CBicj_-k0EKnZFKPB6RQXxgM/view?usp=sharing"
+      },
+      "quiz": {
+        "question": "Why did Twitter's first Who-to-Follow service run on a single server?",
+        "options": [
+          "The whole graph fit in memory, so one machine was simpler and faster",
+          "Twitter couldn't afford enough servers to split up the follow graph",
+          "Graph algorithms can't be run on more than one machine at a time",
+          "A single server was the only way to keep recommendations private"
+        ],
+        "answer": 0,
+        "explanation": "In memory on one box, graph walks take microseconds with no network hops or partial failures. They went distributed only when the graph outgrew it."
+      }
+    }
+  ]
+}

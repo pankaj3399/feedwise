@@ -263,6 +263,60 @@
         "answer": 0,
         "explanation": "You need `w + r` to be more than 5. Only 3 + 3 = 6 is. 2 + 3 and 4 + 1 make exactly 5, so the two groups might not share any computer."
       }
+    },
+    {
+      "article": "mysql-replication-internals",
+      "section": "The SQL Thread (applier)",
+      "anchor": "the-sql-thread-applier",
+      "type": "concept",
+      "title": "Why can a MySQL replica fall behind even when it's idle?",
+      "takeaway": "When replica lag grows on a busy MySQL database, this is almost always the reason, and the setting to fix it.",
+      "body": [
+        "Here is the boss-and-helpers picture inside MySQL. The boss writes every change to its **binary log** (binlog). Each helper has a thread that pulls new log entries and saves them to its own disk (the **relay log**), and a second thread that reads the relay log and applies the changes. Keeping \"receive\" and \"apply\" separate means a helper can download quickly even when applying is slow.",
+        "The catch: by default, applying happens on one thread, one transaction at a time. The boss may run 50 transactions at once on 50 connections, but the helper redoes them in a single line. So under heavy writes the helper falls behind, even if its CPU is mostly idle. **Parallel replication** (`replica_parallel_workers`) lets it apply transactions that don't touch the same rows at the same time."
+      ],
+      "example": "The primary handles 3,000 writes a second spread over many connections. The replica, applying them one at a time, manages 1,800 a second, so its lag grows by 1,200 transactions every second. With 8 parallel workers and MySQL 8's writeset mode, which runs transactions touching different rows side by side, it keeps up.",
+      "misconception": "\"Give the replica a smaller machine, it only serves reads.\" It must redo every write the primary does, plus serve reads. A weaker replica, or one applying on a single thread, will steadily fall behind.",
+      "reference": {
+        "title": "MySQL binlog replication",
+        "url": "https://dev.mysql.com/doc/refman/8.4/en/binary-log.html"
+      },
+      "quiz": {
+        "question": "A MySQL replica's lag keeps growing during busy hours, but its CPU is mostly idle. What's the likely cause?",
+        "options": [
+          "It applies changes on one thread, while the primary writes on many",
+          "Its relay log is full, so it has stopped receiving any new changes",
+          "The primary pushes changes faster than the network can carry them",
+          "Replicas only apply changes during quiet hours, to protect reads"
+        ],
+        "answer": 0,
+        "explanation": "Single-threaded apply can't match many concurrent writers on the primary. Enabling parallel workers fixes it."
+      }
+    },
+    {
+      "article": "redis-replication",
+      "section": "Redis Replication",
+      "anchor": "redis-replication",
+      "type": "failure",
+      "title": "Why does a Redis replica sometimes copy everything again after a short blip?",
+      "takeaway": "You'll see this as huge network and memory spikes on the primary right after a short network hiccup.",
+      "body": [
+        "Redis **pushes** every write from the boss to its helpers the moment it happens, instead of helpers asking for updates. So helpers are usually only milliseconds behind. The boss also keeps the latest writes in a fixed-size ring buffer, the **replication backlog**, which is 1 MB by default.",
+        "If a helper disconnects briefly, it reconnects and asks to continue from where it stopped. If that point is still in the backlog, it just gets the missing writes. If the backlog has already wrapped past it, the boss must do a **full resync**: make a snapshot of the entire dataset, send all of it, then send the writes made meanwhile."
+      ],
+      "example": "The primary takes about 2 MB of writes a second, and the backlog is 1 MB. A replica disconnects for 3 seconds, missing about 6 MB, so it needs a full resync of, say, a 20 GB dataset. With `repl-backlog-size` set to 64 MB, the same 3-second blip is caught up from the backlog in a moment.",
+      "misconception": "\"Redis replication is safe because it's so fast.\" It is still asynchronous, so the primary says \"OK\" before replicas have the write. Use `WAIT` (block until N replicas confirm) or `min-replicas-to-write` when losing a write matters.",
+      "quiz": {
+        "question": "After a 5-second network blip, a Redis replica triggers a full copy of the whole dataset. Which change helps most?",
+        "options": [
+          "Make the replication backlog big enough to cover a few seconds of writes",
+          "Add another replica, so the primary has more copies to send from",
+          "Switch Redis to pull-based replication for that particular replica",
+          "Lower the replication timeout so the replica reconnects more quickly"
+        ],
+        "answer": 0,
+        "explanation": "A replica can resume only if the writes it missed are still in the backlog. If the backlog is too small, Redis has to resend everything."
+      }
     }
   ]
 }

@@ -1,0 +1,261 @@
+{
+  "id": "career",
+  "title": "Engineering with AI, and growing your career",
+  "summary": "How AI agents change what databases and teams must guard against, why skills expire, and practical frameworks for learning, staying unblocked, setting goals and choosing jobs.",
+  "category": "career-growth",
+  "cards": [
+    {
+      "article": "defensive-databases",
+      "section": "Assumption - Writes are Intentional",
+      "anchor": "assumption---writes-are-intentional",
+      "type": "failure",
+      "title": "What changes when an AI agent, not your code, writes to the database?",
+      "takeaway": "If you let an agent touch production data, these patterns are what stand between a bad guess and lost records.",
+      "body": [
+        "Databases were designed around one unspoken promise: every query was written, reviewed and tested by a human. Agents break it. They make up queries as they reason, act on what they believe (which may be wrong), and **retry** whenever something looks like it failed. One agent got an empty \"success\" from a broken API, took it to mean \"no problem\", and processed 500 transactions with missing data.",
+        "So assume the caller might be wrong, might repeat itself, and isn't watching. Never let agents hard-delete: use **soft deletes** with a `deleted_by` column. For high-stakes tables, allow only inserts (an **append-only** log of changes), so \"undo\" is just reading an earlier state. Give every write an **idempotency key** built from the task ID, with a unique constraint, so a retry can't create a second copy."
+      ],
+      "example": "An agent sends refund #T-881 and its network call times out, so it retries. Both attempts carry the key `task-881:refund`. The unique constraint rejects the second insert, the agent sees success either way, and the customer is refunded once, not twice.",
+      "misconception": "\"Our app code already checks permissions, so the database role can be broad.\" An agent isn't a fixed set of code paths; it can write any query its role allows. Give each kind of agent its own minimal database role, and ask \"what's the worst it could do if its reasoning goes wrong?\"",
+      "reference": { "title": "PgBouncer", "url": "https://www.pgbouncer.org/" },
+      "quiz": {
+        "question": "An agent retries a payment after a timeout. What stops a double charge?",
+        "options": [
+          "An idempotency key with a unique constraint, so the retry is rejected",
+          "A soft-delete column that hides the duplicate payment row afterwards",
+          "A longer timeout, so that the agent never has a reason to retry",
+          "Asking the agent in its prompt to please never retry payments"
+        ],
+        "answer": 0,
+        "explanation": "The same logical task always sends the same key, so the database accepts exactly one write however many times it's retried."
+      }
+    },
+    {
+      "article": "defensive-databases",
+      "section": "Assumption - Connections are Brief",
+      "anchor": "assumption---connections-are-brief",
+      "type": "failure",
+      "title": "Why do AI agents run your database out of connections?",
+      "takeaway": "Connection pools sized for web traffic quietly break under agents. This is how to see it coming and fix it.",
+      "body": [
+        "Web requests hold a database connection for milliseconds. An agent may query, then think for seconds with the LLM while holding the connection, query again, think again. It may also spawn five sub-agents that each open their own session. And three agents in testing become thirty in production. Pools sized for normal traffic run dry, and everything else queues behind them.",
+        "Fixes: give agents their **own pool**, separate from user traffic, and make them fail fast (a ~3-second wait, then back off) instead of queuing forever. Put **PgBouncer** in transaction mode in front, so a real connection is held only during a transaction, not during thinking. Set statement and idle-in-transaction **timeouts** on the agent's role, and tag every query with agent and task IDs so slow ones can be traced."
+      ],
+      "example": "With PgBouncer in transaction mode, 20 real Postgres connections can serve 500 agent sessions, because each agent borrows a connection only for the few milliseconds of each transaction, not the whole multi-step task.",
+      "misconception": "\"A slow agent query is like a slow user query: someone will notice.\" A slow user query gets complaints. An agent just waits and carries on, maybe with bad data. You need timeouts and per-agent query tagging, because no human is watching.",
+      "reference": { "title": "PgBouncer", "url": "https://www.pgbouncer.org/" },
+      "quiz": {
+        "question": "Why do agents hold database connections much longer than web requests?",
+        "options": [
+          "They keep the connection open while the LLM thinks between queries",
+          "Their SQL queries are always much heavier than those of web apps",
+          "Agents can't reuse a connection, so every query opens a new one",
+          "Databases deliberately slow down queries that come from agents"
+        ],
+        "answer": 0,
+        "explanation": "Connection time becomes query time plus LLM time × reasoning steps, unless a pooler hands the connection back between transactions."
+      }
+    },
+    {
+      "article": "slop-debt",
+      "section": "Why It Is Not The Same Thing",
+      "anchor": "why-it-is-not-the-same-thing",
+      "type": "failure",
+      "title": "How is AI-generated mess different from ordinary tech debt?",
+      "takeaway": "If most of your code is generated and lightly reviewed, this is the risk that builds up silently.",
+      "body": [
+        "Ordinary **tech debt** comes from a decision: someone skipped a cleanup to ship, for a reason you can recover later. **Slop debt** comes from no decision. A model picked the names, error handling and extra layers file by file, with no memory of what it did in the last file. Each piece works and reads fine; together they don't fit.",
+        "It also feeds itself. The model reads the existing code as context and copies whatever patterns it sees, good or bad, so the inconsistency spreads with every new file. Because it's spread thinly everywhere rather than piled in one module, refactoring one place doesn't help much. Past a point, rewriting with a human making the design calls is the honest option."
+      ],
+      "example": "You open a file to fix a bug and find three different retry strategies, two logging styles, and a helper that duplicates a standard library function. Nobody can say why, because nobody chose any of it. Every diff looked plausible in review.",
+      "misconception": "\"It's just tech debt at higher volume, so more review will catch it.\" Reviewers check whether a change looks right, and generated code looks right by design. The problem, poor fit with the rest of the system, doesn't show up in a single diff.",
+      "quiz": {
+        "question": "What makes slop debt spread faster than ordinary tech debt?",
+        "options": [
+          "The model copies the messy patterns it finds in the code it reads",
+          "Generated code always runs more slowly than code written by people",
+          "Generated code skips the tests, so its bugs reach production first",
+          "Models deliberately add complexity so that people rely on them more"
+        ],
+        "answer": 0,
+        "explanation": "Each new generation uses the existing code as its example, so inconsistent patterns get repeated and multiplied."
+      }
+    },
+    {
+      "article": "ai-first-org",
+      "section": "Code Review - Trust But Verify",
+      "anchor": "code-review---trust-but-verify",
+      "type": "tradeoff",
+      "title": "When AI writes most of the code, where should humans spend their time?",
+      "takeaway": "Team processes were built to protect scarce coding time. When coding gets cheap, the bottleneck moves to checking.",
+      "body": [
+        "Planning rituals, design docs and line-by-line review all exist because writing code used to be the expensive step. With AI agents, typing is cheap, and the scarce work becomes **verification**: is it correct, safe, and the right thing? So plan just in time: build a prototype and show it to users in a day or two, and save formal design docs for decisions that are hard to undo, like data models or public APIs.",
+        "In review, let the model handle style, test writing, and fixing review comments. Keep humans where judgment is needed: **security** (trust boundaries, auth), **legal** (data handling, licences) and **product** (does this solve the user's problem?). The test: would a wrong call be costly to reverse, or does it need judgment about risk? If neither, it doesn't need a human gate."
+      ],
+      "example": "A pull request renames variables and adds tests: no human reviewer needed. A pull request changes who can read customer invoices: a security review is required, however small the diff. Before asking a colleague \"who wrote this?\", ask the model to read the git history and the PR discussion first.",
+      "misconception": "\"Track AI-assisted commits; if it's near 100%, we've succeeded.\" That measures activity, not results. A team can ship the wrong thing faster. Pair it with an outcome metric like retention, incident rate or adoption.",
+      "quiz": {
+        "question": "Which change most clearly still needs a human reviewer in an AI-first team?",
+        "options": [
+          "A small change to who is allowed to see customer invoices",
+          "A large rename of variables across fifty different files",
+          "Adding new unit tests for an existing sorting function",
+          "Fixing the linting warnings that CI has been reporting"
+        ],
+        "answer": 0,
+        "explanation": "Size doesn't matter; risk does. Permission changes cross a trust boundary and are costly if wrong, so they keep a human gate."
+      }
+    },
+    {
+      "article": "three-skills",
+      "section": "Why Build Tools Instead of Writing Docs",
+      "anchor": "why-build-tools-instead-of-writing-docs",
+      "type": "pattern",
+      "title": "Why turn your team's wiki pages into tools?",
+      "takeaway": "Most lost engineering time isn't hard problems; it's not knowing the steps. Tools fix that in a way docs can't.",
+      "body": [
+        "Engineers lose weeks to \"how do I get a database for this?\" and hours to debugging guides with dead links. Three tools pay off in most orgs: **create a service** (database, logging, identity, deploy: one command in, live URL out), **deploy** (rollout, smoke tests and automatic rollback as one flow), and **debug** (match symptoms to known past failures, with links to the right logs and dashboards).",
+        "Why tools rather than docs? **Docs rot silently**: a stale wiki page misleads people for months. **A broken tool fails loudly** in front of the next user, so it gets fixed. This matters more as AI agents create services and handle incidents, because an agent reading a stale page has no idea it's wrong."
+      ],
+      "example": "Build the debugging tool first: every incident adds a verified failure pattern, so it improves quickly. Track one number per tool: time from new repo to live deploy, rollback rate, and mean time to diagnose. Start with the service that pages the most.",
+      "misconception": "\"Rollback is just deploying the old version.\" Rollback is usually the least-tested path, and it breaks if a database migration left the schema in a shape the older code can't handle. It has to be exercised regularly, not just written down.",
+      "quiz": {
+        "question": "What's the main argument for a tool over a documentation page?",
+        "options": [
+          "A broken tool fails loudly and gets fixed; a stale page misleads quietly",
+          "Tools are always much cheaper to build than a page of documentation",
+          "Documentation pages can't be read by any of the AI agents at all",
+          "Tools never need any maintenance once they've been built and shipped"
+        ],
+        "answer": 0,
+        "explanation": "Failure that is visible gets repaired. Silent staleness lingers, and both people and agents trust it."
+      }
+    },
+    {
+      "article": "half-life",
+      "section": "Two Layers of Software Knowledge",
+      "anchor": "two-layers-of-software-knowledge",
+      "type": "concept",
+      "title": "Which of your skills will still matter in five years?",
+      "takeaway": "This is the reason this app focuses on fundamentals: they're the part of your knowledge that doesn't expire.",
+      "body": [
+        "The **half-life of knowledge** is how long it takes for half of what you know to become outdated. For engineering it fell from about 35 years in the 1930s to roughly a decade by 1960; for software today, estimates run from 2.5 to 7 years. At five years, staying current takes something like 7–10 hours of deliberate learning a week.",
+        "But knowledge comes in two layers. **Frameworks, APIs and tools** (a React detail, a Kubernetes setting) are useful now and decay fast. **Fundamentals** (data structures, distributed systems, how computers and networks work) keep their value across every stack. Invest heavily in the second layer, learn the first through real problems, and aim to be broad in many areas and deep in a few."
+      ],
+      "example": "Ten years ago you might have learned jQuery's API and the idea of caching with eviction policies. The jQuery knowledge is mostly obsolete. LRU, scan resistance and cache invalidation (the caching track) still apply to every CDN, database and CPU you'll touch.",
+      "misconception": "\"Years of experience always beat freshness.\" Experience doesn't age evenly: tool-specific experience fades, fundamentals don't. AI also takes over more of the tool-level work, which makes deep understanding and judgment more valuable, not less.",
+      "reference": { "title": "half-life of knowledge", "url": "https://en.wikipedia.org/wiki/Half-life_of_knowledge" },
+      "quiz": {
+        "question": "Which knowledge is likely to have the longest half-life?",
+        "options": [
+          "How replication and consensus work in distributed systems",
+          "The configuration options of a popular deployment tool",
+          "The API details of the currently trending web framework",
+          "Shortcuts and plugins for the editor you use day to day"
+        ],
+        "answer": 0,
+        "explanation": "Fundamental concepts carry over to every new tool; specific tools and APIs are replaced every few years."
+      }
+    },
+    {
+      "article": "better-programmer",
+      "section": "Read super exhaustively",
+      "anchor": "read-super-exhaustively",
+      "type": "action",
+      "title": "What habits actually make you a better programmer?",
+      "takeaway": "Getting better is mostly about regular, deliberate practice. These habits turn \"I should improve\" into a schedule.",
+      "body": [
+        "Write a lot of code, and do it **consistently** (small contributions every few days beat rare bursts). Every few months, build something **complex**, like a Twitter clone, because splitting a big system into parts teaches what small exercises can't. Occasionally model something physical, like a double pendulum or the solar system, to stretch differently.",
+        "**Read expert code**: pick an open-source project and skim it every couple of months until its structure clicks. Learn **concepts**, not just syntax (design patterns, functional style, actor model) and try carrying an idea from one language into another. And **think before coding**: define scope and a rough plan first. Pick at most three habits at a time."
+      ],
+      "example": "A realistic plan: two practice problems a week, one meaningful open-source contribution every two weeks, one small utility from an experienced developer read each month, and one bigger system every four months. Small, scheduled and repeatable.",
+      "misconception": "\"Solving lots of puzzle problems is enough.\" Puzzles build logic, but real systems teach structure, change and trade-offs. Reading good code and building something sizeable matter just as much.",
+      "quiz": {
+        "question": "Why build a complex system, like a Twitter clone, every few months?",
+        "options": [
+          "It teaches splitting a big system into parts that work together",
+          "It's the only way to learn the syntax of a new language properly",
+          "It guarantees a job offer from the company being cloned",
+          "It replaces the need to read anyone else's code"
+        ],
+        "answer": 0,
+        "explanation": "Small exercises teach logic; larger systems teach structure, extensibility and how components fit together."
+      }
+    },
+    {
+      "article": "keep-yourself-unblocked",
+      "section": "How to keep yourself unblocked",
+      "anchor": "how-to-keep-yourself-unblocked",
+      "type": "action",
+      "title": "What do you do when you've been stuck for hours?",
+      "takeaway": "Getting stuck is normal; staying stuck is a habit you can change. Unblocking yourself is a skill like any other.",
+      "body": [
+        "Being stuck means you're pushing into something new, which is fine, but \"still blocked\" shouldn't be your daily update. **Ask**: teammates, internal channels, an LLM for hints (checked, not trusted blindly). Explaining the problem out loud often solves it before anyone answers. **Step away** briefly to a small task; your brain keeps working in the background.",
+        "**Break it down** into smaller pieces you can actually start on. **Dig in**: read the source code and docs, and try experiments, keeping notes on what you tried. If another team is blocking you, build a relationship, persuade, and escalate through the right channel if needed, rather than waiting. Afterwards, make sure the same thing can't block you again."
+      ],
+      "example": "A test fails only in CI. After an hour, write a three-line summary for the team channel (what you expected, what happened, what you tried). While writing \"it passes locally on Python 3.12…\" you realise CI uses 3.10, and you've found the problem without sending the message.",
+      "misconception": "\"Asking for help early looks weak.\" Staying blocked silently for days costs far more than a short, well-prepared question. A clear question also shows how you think.",
+      "quiz": {
+        "question": "Why does explaining your problem to someone often solve it?",
+        "options": [
+          "Putting it into words makes you check each assumption",
+          "Other people always know the answer already",
+          "It makes the problem smaller and quicker to solve",
+          "It gives the bug time to fix itself"
+        ],
+        "answer": 0,
+        "explanation": "Describing the problem step by step forces you to spell out assumptions, and the wrong one often stands out."
+      }
+    },
+    {
+      "article": "okr",
+      "section": "Crafting Good OKRs",
+      "anchor": "crafting-good-okrs",
+      "type": "action",
+      "title": "What separates a useful goal from a to-do list?",
+      "takeaway": "Whether for a team or yourself, well-written goals decide what you'll actually focus on for months.",
+      "body": [
+        "An **OKR** has an **Objective**, an inspiring statement of where you want to go, and 2–4 **Key Results**, numbers that show you're getting there. Keep it to a few objectives per quarter: too many spreads effort thin.",
+        "Key results should be **outcomes**, not **activities**. \"Deploy the Payments Batch API\" is a task; \"Process 40% of payment volume through the batch API\" is a result. Avoid vague words like \"improve\": say from what to what. And don't copy your ticket board into OKRs; they should describe impact, tied to what the business needs."
+      ],
+      "example": "Weak: \"KR3: Improve API performance.\" Strong: \"KR3: Cut p95 payment API latency from 800 ms to 300 ms.\" Weak: \"KR4: Test and deploy the batch API.\" Strong: \"KR4: Move 40% of nightly payment volume to the batch API with zero P1 incidents.\"",
+      "misconception": "\"Finishing all the planned tasks means we hit our OKRs.\" You can complete every task and move no number. OKRs measure the change you wanted, not the work you did.",
+      "quiz": {
+        "question": "Which is a well-written key result?",
+        "options": [
+          "Cut P1 incidents from 8 a month to 2",
+          "Improve the reliability of payments",
+          "Test and deploy the new payments API",
+          "Work hard on technical debt this quarter"
+        ],
+        "answer": 0,
+        "explanation": "It's a measurable outcome with a start and a target. The others are vague or describe activity."
+      }
+    },
+    {
+      "article": "3p",
+      "section": "null",
+      "anchor": "",
+      "type": "action",
+      "title": "How do you know when it's time to change jobs?",
+      "takeaway": "A simple check you can run every six months, so career moves come from a reason rather than a bad week.",
+      "body": [
+        "The **3P** check: is this job giving you **Paisa** (money that keeps pace with the market), **Power** (growth in your core skills, getting closer to being an expert), and **Position** (moving up, with a title and responsibilities that grow)?",
+        "Rule of thumb: you should be getting **at least two of the three**. If only one, or none, it's time to look around. If you're getting two strongly, a weak third may be fine for now. Different stages call for different pairs; the point is to choose them deliberately."
+      ],
+      "example": "Good pay and a promotion track, but you haven't learned anything new in a year: two of three, so fine for now, but watch it. Pay below market, no promotion path, and stale work: one or zero, so it's time to move. One engineer's path: Practo (power + paisa), Amazon (position + paisa), Unacademy (position + power).",
+      "misconception": "\"Always go for the highest offer.\" Money alone is one P. A job that pays well but stops you growing and leaves your title stuck can cost you more later.",
+      "quiz": {
+        "question": "By the 3P rule, when should you think about switching?",
+        "options": [
+          "When you're getting fewer than two of pay, skills growth and position",
+          "As soon as any other company offers you a higher salary than now",
+          "Whenever you've spent more than two years in the same role",
+          "Only once you're getting none of the three Ps at your job"
+        ],
+        "answer": 0,
+        "explanation": "Two of three is the bar. Below that, the job isn't giving you enough to justify staying."
+      }
+    }
+  ]
+}

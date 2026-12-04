@@ -1,0 +1,164 @@
+{
+  "id": "transactions",
+  "title": "Transactions: how databases keep data correct",
+  "summary": "What ACID really promises, one letter at a time, and the deadlocks you get when many transactions run at once.",
+  "category": "distributed-systems",
+  "cards": [
+    {
+      "article": "atomicity",
+      "section": "What is atomicity?",
+      "anchor": "what-is-atomicity",
+      "type": "concept",
+      "title": "What stops a transfer from taking money out but never putting it in?",
+      "takeaway": "Any time one action needs several changes, you need them to happen together or not at all.",
+      "body": [
+        "Sending ₹500 from Asha to Ben is two changes: take 500 from Asha, add 500 to Ben. If the server crashes between them, the money simply vanishes. A **transaction** groups changes so the database treats them as one.",
+        "**Atomicity** (the A in ACID) means all or nothing: either every change in the transaction happens, or none of them do. The database writes down what it is about to change in a log before changing it. If anything fails halfway, it uses that log to undo the part that already happened."
+      ],
+      "example": "Asha has ₹1,000, Ben has ₹200. Step 1 sets Asha to 500. Then the power goes out. Without atomicity, Asha has 500, Ben still has 200, and ₹500 is gone. With atomicity, on restart the database sees an unfinished transaction and puts Asha back to 1,000.",
+      "misconception": "\"Atomic means other people can't see my changes halfway through.\" That's a different promise, isolation (two cards ahead). Atomicity is only about failures: a transaction never ends up half done.",
+      "reference": { "title": "Atomicity", "url": "https://en.wikipedia.org/wiki/Atomicity_(database_systems)" },
+      "quiz": {
+        "question": "A transaction moves stock from warehouse A to warehouse B. The server crashes after A is reduced. What does atomicity guarantee on restart?",
+        "options": [
+          "The reduction at A is undone, as if the move never started",
+          "The move to B is finished, so the move is never lost",
+          "Other users never see A reduced while B is unchanged",
+          "The stock at A is locked until someone fixes it by hand"
+        ],
+        "answer": 0,
+        "explanation": "All or nothing: an unfinished transaction is rolled back. Hiding in-between states from other users is isolation, not atomicity."
+      }
+    },
+    {
+      "article": "consistency",
+      "section": "What is Consistency?",
+      "anchor": "what-is-consistency",
+      "type": "concept",
+      "title": "Who makes sure a bank balance can never go below zero?",
+      "takeaway": "The database can guard your rules for you, but only the rules you actually tell it about.",
+      "body": [
+        "Your data has rules: a balance can't be negative, every comment must belong to a post that exists. You can write these rules into the database itself, using **constraints** (like \"balance ≥ 0\"), **foreign keys** (\"this comment points to a real post\") and **cascades** (\"delete a post, delete its comments\").",
+        "**Consistency** (the C in ACID) means the database checks those rules on every transaction. If a transaction would break one, the whole thing is cancelled and the data stays as it was. So the data only ever moves from one valid state to another."
+      ],
+      "example": "With a rule `CHECK (balance >= 0)`, a payment of ₹700 from an account holding ₹500 is rejected by the database itself, even if the app code forgot to check. Without the rule, the database happily stores -200.",
+      "misconception": "The word \"consistency\" means two different things. In ACID it means \"the data follows your rules\". In replication (the replication track), it means \"all the copies agree\". A database can be strong at one and weak at the other.",
+      "reference": { "title": "Check constraints", "url": "https://en.wikipedia.org/wiki/Check_constraint" },
+      "quiz": {
+        "question": "Your app checks \"balance ≥ 0\" in code, but the database has no such rule. A bug skips the check. What does ACID consistency do?",
+        "options": [
+          "Nothing: the database only enforces rules it has been given",
+          "It rejects the write, because negative balances are invalid",
+          "It rolls back to the last balance that was above zero",
+          "It logs a warning but stores the negative balance anyway"
+        ],
+        "answer": 0,
+        "explanation": "The database doesn't know what \"correct\" means for your data until you declare it as a constraint. The C in ACID is only as strong as the rules you write down."
+      }
+    },
+    {
+      "article": "isolation",
+      "section": "Why is Isolation important?",
+      "anchor": "why-is-isolation-important",
+      "type": "concept",
+      "title": "How do 1,000 people booking at once not oversell a 130-seat plane?",
+      "takeaway": "Whenever many users change the same thing at the same time, isolation is what stops them stepping on each other.",
+      "body": [
+        "When many transactions run at the same moment, they can trip over each other. Two people both read \"129 seats sold\", both think there's one left, and both book it. **Isolation** (the I in ACID) is the promise that transactions running together don't mess each other up, as if each one ran alone.",
+        "The classic way is **locks**: before changing a row, a transaction locks it, and others wait their turn. How strict this is depends on the **isolation level**. From strictest to loosest: Serializable, Repeatable Read, Read Committed, Read Uncommitted. Looser levels are faster but let more of these clashes slip through."
+      ],
+      "example": "Two booking requests both run `SELECT count(*) FROM bookings WHERE flight = 42`, both get 129, and both insert a booking. Now there are 131. Fixes: lock the flight row first (`SELECT ... FOR UPDATE`), add a database rule that makes seat 14C unique per flight, or run at Serializable so one of the two is rejected.",
+      "misconception": "\"My database is ACID, so this can't happen.\" Most databases default to a looser level (Read Committed in PostgreSQL, Repeatable Read in MySQL), and \"read, then decide, then write\" can still double-book at those levels. You have to ask for the protection.",
+      "reference": { "title": "Isolation - Wikipedia", "url": "https://en.wikipedia.org/wiki/Isolation_(database_systems)" },
+      "quiz": {
+        "question": "At the default isolation level, two requests both count 129 bookings and both insert one. Which fix stops the 131st booking?",
+        "options": [
+          "Lock the flight's row before counting, so the second request waits",
+          "Wrap each request in a transaction, which makes them run one by one",
+          "Count the bookings twice, to make sure the number is really correct",
+          "Add more database replicas, so the two reads go to different copies"
+        ],
+        "answer": 0,
+        "explanation": "A plain transaction at the default level doesn't stop both from reading 129. Locking the row makes the second request wait and then see 130."
+      }
+    },
+    {
+      "article": "durability",
+      "section": "How do databases achieve durability?",
+      "anchor": "how-do-databases-achieve-durability",
+      "type": "concept",
+      "title": "Why doesn't a crash erase an order the database already confirmed?",
+      "takeaway": "Once the database says \"done\", you need that to survive a power cut. This is how it keeps that promise.",
+      "body": [
+        "Memory is wiped when a machine loses power; only the disk survives. But updating data in its real place on disk is slow, because it means jumping around the disk. So before saying \"done\", the database writes the change at the end of a simple list on disk, the **write-ahead log**. Adding to the end of a file is fast.",
+        "The real data is updated later, at leisure. If the machine crashes before that, on restart the database reads the log and replays the changes. That's **durability** (the D in ACID): once a transaction is confirmed, it survives crashes."
+      ],
+      "how": "When one transaction touches several databases, they must all commit or all cancel. **Two-phase commit** does this: a coordinator first asks everyone \"are you ready?\" (prepare), and only if all say yes does it tell them \"commit\".",
+      "example": "You place an order at 10:00:00.000. The database adds it to the log on disk and says \"done\" at 10:00:00.004. The power fails at 10:00:00.100, before the orders table itself was updated. On restart, the database replays the log and your order is there.",
+      "misconception": "\"Done always means it's safely on disk.\" Only if the log was really forced to disk. Settings like PostgreSQL's `synchronous_commit = off` or MySQL's `innodb_flush_log_at_trx_commit = 2` say \"done\" a little earlier for speed, and accept losing the last moment of transactions in a crash. Remember too that a single disk dying needs the copies from the replication track.",
+      "reference": { "title": "Two-phase commit protocol", "url": "https://en.wikipedia.org/wiki/Two-phase_commit_protocol" },
+      "quiz": {
+        "question": "Why does a database write each change to a log before saying \"done\", instead of updating the table on disk straight away?",
+        "options": [
+          "Adding to the end of a log is fast, and the log can be replayed after a crash",
+          "The log is kept in memory, which is faster than writing anything to the disk",
+          "Tables can only be updated in big batches, never one transaction at a time",
+          "The log lets other users read the change before the transaction has finished"
+        ],
+        "answer": 0,
+        "explanation": "The log lives on disk, so it survives a crash, and appending is much faster than updating rows scattered around the disk."
+      }
+    },
+    {
+      "article": "database-deadlocks",
+      "section": "Why Deadlocks Occur",
+      "anchor": "why-deadlocks-occur",
+      "type": "failure",
+      "title": "Why do two transactions sometimes wait for each other forever?",
+      "takeaway": "You'll hit this under load as soon as two kinds of transaction lock the same things in a different order.",
+      "body": [
+        "Locks make transactions wait their turn. A **deadlock** is when two of them wait for each other: transaction 1 has locked account A and wants B, while transaction 2 has locked B and wants A. Neither will ever let go, so neither can finish.",
+        "The usual cause is locking the same things in a different order. Long transactions make it more likely, because they hold locks longer. It can also sneak in through things you didn't write yourself: the database choosing a different plan for a query, turning many row locks into one table lock, or checking a related table because of a foreign key."
+      ],
+      "example": "A transfer from A to B locks A, then B. At the same moment, a transfer from B to A locks B, then A. Each gets its first lock and waits forever for the second. In a shop: \"update stock, then the customer's account\" and \"update the account, then stock\" will deadlock once traffic is high enough.",
+      "misconception": "\"Deadlocks mean my code has a bug I can remove completely.\" With enough concurrency, some deadlocks are a normal part of life. The goal is to make them rare and to retry safely when one happens.",
+      "quiz": {
+        "question": "Which change makes deadlocks between transfers least likely?",
+        "options": [
+          "Always lock the two accounts in the same order, such as lowest ID first",
+          "Lock the sender first and the receiver second, every single time",
+          "Run each transfer inside a longer transaction so it finishes together",
+          "Lock every account up front at the start of each transfer request"
+        ],
+        "answer": 0,
+        "explanation": "If everyone locks in the same global order, no one can hold \"the second\" lock while waiting for \"the first\", so no cycle can form. \"Sender first\" is still a different order for A→B and B→A."
+      }
+    },
+    {
+      "article": "database-deadlocks",
+      "section": "Deadlock Detection",
+      "anchor": "deadlock-detection",
+      "type": "pattern",
+      "title": "How does a database notice a deadlock and break it?",
+      "takeaway": "Your app will get a \"deadlock detected\" error one day. Knowing what happened tells you how to handle it.",
+      "body": [
+        "The database draws a picture of who is waiting for whom: an arrow from each waiting transaction to the one it waits on (a **wait-for graph**). If the arrows form a circle, that's a deadlock. The database then picks one transaction as the **victim**, cancels it and undoes its changes, so the others can carry on. It often picks the one that has done the least work, so there's less to undo.",
+        "Databases differ in how eagerly they look. PostgreSQL only checks after a lock has waited 1 second (`deadlock_timeout`), betting that most waits end quickly on their own. MySQL catches simple two-way deadlocks right away. Checking more often finds deadlocks faster but costs more CPU."
+      ],
+      "how": "Prevent and recover: lock things in one agreed order; keep transactions short and fast; don't wait for slow things (like a network call) while holding locks; log deadlocks and look at slow queries; and wrap transactions in a retry, because the victim's work was undone cleanly and can simply be run again.",
+      "example": "Transaction 1 waits for 2, and 2 waits for 1: a circle. After 1 second, PostgreSQL cancels one of them with \"deadlock detected\". The other finishes. Your app catches that error, waits a few milliseconds, and runs the cancelled transfer again, which now succeeds.",
+      "misconception": "\"A deadlock error means the data is now broken.\" It isn't: the victim was rolled back completely (that's atomicity). It's safe to retry, as long as the retry runs the whole transaction again.",
+      "quiz": {
+        "question": "Your app gets a \"deadlock detected\" error for one transaction. What should it usually do?",
+        "options": [
+          "Retry the whole transaction, because it was fully rolled back",
+          "Retry only the statement that failed, then commit the rest",
+          "Repair the half-written data, since part of it was saved",
+          "Raise the lock timeout so the database stops checking"
+        ],
+        "answer": 0,
+        "explanation": "The victim's transaction was undone completely, so nothing is half-written. Running it again from the start is safe and usually succeeds."
+      }
+    }
+  ]
+}

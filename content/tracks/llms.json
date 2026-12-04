@@ -1,0 +1,294 @@
+{
+  "id": "llms",
+  "title": "How LLMs work, and how to build with them",
+  "summary": "From \"guess the next word\" to attention, the KV cache, embeddings and RAG: what's really happening when you call a language model, and what breaks in production.",
+  "category": "ai-systems",
+  "cards": [
+    {
+      "article": "how-llms-work",
+      "section": "Next-token Prediction Machine",
+      "anchor": "next-token-prediction-machine",
+      "type": "concept",
+      "title": "What is an LLM actually doing when it writes?",
+      "takeaway": "Almost every surprising LLM behaviour (different answers each time, confident mistakes, \"think step by step\" helping) follows from this one fact.",
+      "body": [
+        "An LLM does one thing: given the text so far (as **tokens**, pieces of words), it outputs a probability for every possible next token. \"The quick brown fox\" → \"jumps\" 42%, \"sat\" 12%, \"leaped\" 8%, and a tiny chance for each of ~100,000 others. One token is **sampled** from those chances, added to the text, and the whole thing repeats. Everything else (chat, code, reasoning) emerges from doing this at huge scale.",
+        "**Temperature** reshapes those chances before sampling. Below 1, the favourite gets even more likely and output becomes near-deterministic; above 1, unlikely tokens get a real chance. The model never goes back to edit a token, so writing out reasoning first really does help: later tokens get to build on it."
+      ],
+      "example": "Ask \"What's 2 + 2?\" a hundred times and you get \"4\" every time; nearly all the probability sits on that token. Ask for \"a name for a coffee shop\" and each run differs, because many tokens are plausible. At temperature 0.2 you'd mostly get the same top pick; at 1.5 you'd get stranger ones.",
+      "misconception": "\"The model looks facts up.\" It has no database of facts, only learned statistics of what text tends to follow what. A made-up citation is just a plausible-looking continuation, which is why specific numbers, names and URLs need checking.",
+      "reference": { "title": "language model", "url": "https://en.wikipedia.org/wiki/Large_language_model" },
+      "quiz": {
+        "question": "Why can the same prompt give different answers on different runs?",
+        "options": [
+          "The next token is sampled from probabilities, not always the top one",
+          "The model keeps learning from each conversation it has with users",
+          "The servers load a slightly different model for every request",
+          "The model forgets part of what it learned between requests"
+        ],
+        "answer": 0,
+        "explanation": "Each step draws from a probability distribution. With temperature above 0, different draws lead to different texts."
+      }
+    },
+    {
+      "article": "structure-of-llm-chat",
+      "section": "The Assistant Turn",
+      "anchor": "the-assistant-turn",
+      "type": "concept",
+      "title": "How does a chatbot remember what you said earlier?",
+      "takeaway": "It doesn't remember at all. Knowing this explains token costs, context limits and prompt injection.",
+      "body": [
+        "Every chat is a list of messages with roles: **system** (the developer's standing instructions), **user** (the request), and **assistant** (the model's earlier replies). Before the model sees them, they're flattened into one long text with special markers it was trained on.",
+        "The model is **stateless**: each API call starts from nothing. To continue a conversation, your app sends the whole history every time: system prompt, every user message, every past reply. That's why long chats cost more per message, why they eventually hit the **context window** limit, and why your app can edit, summarize or even pre-fill the history."
+      ],
+      "example": "Turn 1 sends 500 tokens. By turn 20 each call might send 15,000 tokens, because all 19 earlier exchanges ride along. Starting the assistant's reply with `{` in the request is a cheap way to make the model continue in JSON.",
+      "misconception": "\"The system prompt is a security boundary.\" It's just text the model was trained to weight heavily. A user's message can still talk the model out of it (prompt injection), so anything that matters must be checked in code, not just requested in the prompt.",
+      "reference": { "title": "Instruction-following models", "url": "https://openai.com/index/instruction-following/" },
+      "quiz": {
+        "question": "In turn 10 of a chat, what does the app send to the model?",
+        "options": [
+          "The system prompt plus every earlier message and reply",
+          "Only the newest user message; the model has the rest",
+          "Only the last two turns, which the model joins up",
+          "A memory ID the model uses to load the old chat"
+        ],
+        "answer": 0,
+        "explanation": "The model keeps no state between calls, so the whole conversation is sent each time, which is why costs grow with length."
+      }
+    },
+    {
+      "article": "qkv-matrices",
+      "section": "The Intuition",
+      "anchor": "the-intuition",
+      "type": "concept",
+      "title": "How does a word figure out which other words matter to it?",
+      "takeaway": "This is attention, the core of the transformer, and the reason the KV cache in the next card exists.",
+      "body": [
+        "In \"The cat sat on the mat because it was comfortable\", the model has to work out that \"it\" is the mat. **Attention** lets every token look at every other token at once. Each token's vector is multiplied by three learned matrices to make three new vectors: a **query** (\"what am I looking for?\"), a **key** (\"what do I contain?\") and a **value** (\"what information do I pass on?\").",
+        "Like a search engine: compare one token's query with every token's key (a dot product, scaled down by the square root of the size), turn those scores into weights that add up to 1 with softmax, then mix all the values using those weights. Models run many of these **heads** side by side, each learning to track a different kind of relationship."
+      ],
+      "example": "For \"it\", the query might match \"mat\"'s key strongly (weight 0.7), \"cat\" weakly (0.2) and the rest barely (0.1 in total). So \"it\"'s new vector is mostly mat-information. A small model with 768-wide vectors might use 12 heads of 64 each.",
+      "misconception": "\"Query, key and value are just the same vector three times.\" They come from three different learned matrices. Keeping them separate lets the model learn how to ask, how to be found, and what to share independently.",
+      "reference": { "title": "transformer architecture introduced in 2017", "url": "https://arxiv.org/abs/1706.03762" },
+      "quiz": {
+        "question": "In attention, what decides how much token A takes from token B?",
+        "options": [
+          "How well A's query matches B's key",
+          "How close A and B are in the sentence",
+          "How often B appeared in training data",
+          "Whether B comes before A in the text"
+        ],
+        "answer": 0,
+        "explanation": "Query-key match gives the score; softmax turns scores into weights; the weights mix the values."
+      }
+    },
+    {
+      "article": "how-llm-inference-works",
+      "section": "The KV Cache",
+      "anchor": "the-kv-cache",
+      "type": "tradeoff",
+      "title": "Why does the first word of an AI reply take longest?",
+      "takeaway": "Time to first token, streaming speed and GPU memory limits all come from the two phases described here.",
+      "body": [
+        "Running a model has two phases. **Prefill**: the whole prompt is processed at once, in parallel. That's heavy maths the GPU is good at, and its length sets the **time to first token**. **Decode**: tokens are then produced one at a time, each needing the full model read from memory for very little maths, so speed is limited by memory bandwidth, not computing power.",
+        "During decode, the keys and values of earlier tokens never change, so they're saved instead of recomputed: the **KV cache**. It makes generation several times faster but grows with every token: about 1 MB per token for a 13B model, so a 4,000-token context needs ~4 GB. That's why long contexts and many simultaneous users run out of GPU memory, and why caches get compressed (stored at lower precision)."
+      ],
+      "example": "Paste a 20-page document and ask a question: the pause before the first word is prefill chewing through all those tokens. Then words stream at a steady rate (decode). A 7B model needs 14 GB at 16-bit precision but only 3.5 GB at 4-bit, which is how it fits on a laptop.",
+      "misconception": "\"Slow generation means the GPU isn't powerful enough.\" During decode, the GPU's maths units mostly sit waiting for memory. Smaller numbers (quantization), a smaller KV cache, or batching more users together usually help more than raw compute.",
+      "reference": { "title": "transformer architecture", "url": "https://arxiv.org/abs/1706.03762" },
+      "quiz": {
+        "question": "What does the KV cache store?",
+        "options": [
+          "Keys and values of earlier tokens, so they aren't recomputed",
+          "Finished answers to common prompts, so they're reused",
+          "The model's weights, so they load from disk faster",
+          "The user's past chats, so the model remembers them"
+        ],
+        "answer": 0,
+        "explanation": "Earlier tokens' keys and values don't change, so caching them avoids redoing that work for every new token."
+      }
+    },
+    {
+      "article": "embedding-models-make-or-break-your-ai-app",
+      "section": "Chunking: The Hidden Variable",
+      "anchor": "chunking-the-hidden-variable",
+      "type": "pattern",
+      "title": "How does AI search find answers that share no words with your question?",
+      "takeaway": "Embeddings are the base layer of RAG, semantic search and recommendations, and how you cut documents up matters as much as which model you pick.",
+      "body": [
+        "An **embedding model** turns text into a list of numbers (a vector, e.g. 1,536 of them) so that texts with similar meaning land close together. \"How do I cancel my subscription\" ends up near \"steps to terminate your account\" with no shared words, which keyword search (BM25) can't do.",
+        "But you don't embed whole documents; you embed **chunks**. Too small, and a chunk lacks context; too big, and its vector is a blurry average of many ideas. About 256–512 tokens with 10–20% overlap is a common starting point. Tables flattened without their headers become meaningless. And every vector belongs to one model: switch models and you must re-embed everything."
+      ],
+      "example": "A pricing table flattened to `\"Product A EMEA 4.2M 12% Product B APAC 3.1M -3%\"` embeds as noise, so no question about EMEA revenue finds it. Rewritten as \"Product: A, Region: EMEA, Revenue: 4.2M, Growth: 12%\" per row, it's retrieved correctly.",
+      "misconception": "\"Pick the top model on the leaderboard and retrieval will be good.\" Chunking, adding keyword search (hybrid) and reranking often matter more. Measure on 100–200 real questions from your own domain before deciding.",
+      "reference": { "title": "MTEB Leaderboard", "url": "https://huggingface.co/spaces/mteb/leaderboard" },
+      "quiz": {
+        "question": "You switch to a better embedding model. What must you do with the stored vectors?",
+        "options": [
+          "Re-embed every document, since old and new vectors aren't comparable",
+          "Nothing at all: vectors from any model live in the same space",
+          "Re-embed only the documents that were added since the switch",
+          "Average each old vector together with its matching new one"
+        ],
+        "answer": 0,
+        "explanation": "Each model has its own geometry. Comparing a query from model B with documents from model A is meaningless."
+      }
+    },
+    {
+      "article": "curse-of-dimensionality",
+      "section": "Distance concentration: when nearest means nothing",
+      "anchor": "distance-concentration-when-nearest-means-nothing",
+      "type": "failure",
+      "title": "Why does \"nearest neighbour\" stop working with too many dimensions?",
+      "takeaway": "Embeddings live in hundreds of dimensions. This is why vector search needs special indexes, and why it sometimes returns the same few results for everything.",
+      "body": [
+        "In 2 or 3 dimensions, some points are clearly close and others far. Add hundreds of dimensions and every coordinate adds a bit of distance, so all distances pile up around the same value: the nearest point is barely nearer than the farthest. Space also becomes enormous; your data is spread so thin that most of it sits near the \"edges\".",
+        "Consequences: tree indexes like k-d trees degrade to scanning everything beyond roughly 10–30 dimensions, and in nearest-neighbour graphs a few **hub** points show up as neighbours of nearly everything. The way out is that real data usually lies on a much lower-dimensional surface, and random projections can shrink dimensions while keeping distances roughly intact."
+      ],
+      "example": "Inner 90% of a cube along each side: in 1D that's 90% of the space; in 10D it's 0.9^10 ≈ 35%; in 100D, 0.9^100 ≈ 0.003%. Almost everything is near the boundary. A vector index where a few hundred documents answer 90% of queries is showing hubness.",
+      "misconception": "\"Adding more features always gives the model more to work with.\" With a fixed amount of data, accuracy rises, peaks, then falls as you add features. Beyond that point, extra dimensions add noise and emptiness, not information.",
+      "reference": { "title": "“When is ‘Nearest Neighbor’ Meaningful?”", "url": "https://link.springer.com/chapter/10.1007/3-540-49257-7_15" },
+      "quiz": {
+        "question": "What happens to distances between random points as dimensions grow very large?",
+        "options": [
+          "They become nearly all the same, so \"nearest\" means little",
+          "They shrink to zero, so every point sits on top of the others",
+          "They grow more varied, so the nearest point is easier to find",
+          "They stay the same, because extra dimensions add no distance"
+        ],
+        "answer": 0,
+        "explanation": "Each dimension adds a similar amount of distance, so all distances cluster around the same value."
+      }
+    },
+    {
+      "article": "product-quantization",
+      "section": "Product Quantization",
+      "anchor": "product-quantization",
+      "type": "pattern",
+      "title": "How do you fit a billion vectors in memory?",
+      "takeaway": "Vector databases (FAISS, Milvus, many others) use this to make huge embedding indexes affordable.",
+      "body": [
+        "A billion 128-number vectors at 4 bytes per number is 512 GB. **Product quantization** compresses them. Split each vector into m pieces (say 8 pieces of 16 numbers). For each piece position, learn 256 typical shapes with k-means; that's a **codebook**. Store each vector as 8 small numbers: which of the 256 shapes each piece is closest to. 8 bytes instead of 512.",
+        "To search, don't decompress. For a query, precompute a table of distances from each query piece to all 256 shapes in its codebook. Then a stored vector's distance is just 8 table lookups added up, very fast. The cost is accuracy, so systems fetch extra candidates and re-check the best ones with full vectors."
+      ],
+      "example": "With m = 8 and 256 shapes each, the 8 codebooks hold just 2,048 shapes but can describe 256^8 ≈ 18 quintillion different vectors. 10 million 1,536-number OpenAI embeddings shrink from about 61 GB to under 0.5 GB, fitting easily in RAM.",
+      "misconception": "\"Compression means reducing the number of dimensions.\" PQ keeps every dimension. It replaces groups of numbers with the closest of a few hundred learned patterns, which preserves the overall shape of the space.",
+      "reference": { "title": "paper", "url": "https://inria.hal.science/inria-00514462v2/document" },
+      "quiz": {
+        "question": "With PQ, how is a stored vector's distance to a query computed?",
+        "options": [
+          "Adding up a few precomputed table lookups, one per piece",
+          "Decompressing the vector fully, then measuring the distance",
+          "Comparing only the first piece and skipping all the others",
+          "Hashing both vectors and checking whether the hashes match"
+        ],
+        "answer": 0,
+        "explanation": "The query-to-shape distances are computed once per query, so each stored vector costs only m lookups and additions."
+      }
+    },
+    {
+      "article": "rag-production",
+      "section": "RAG Indexing Pipelines",
+      "anchor": "rag-indexing-pipelines",
+      "type": "failure",
+      "title": "Why does a RAG demo work but production quietly give wrong answers?",
+      "takeaway": "The hard part of RAG isn't the search, it's keeping the index correct as documents change, and being able to see why a bad answer happened.",
+      "body": [
+        "**RAG** (retrieval-augmented generation) finds relevant chunks of your documents and puts them in the prompt. The problems come later. One document becomes 15 chunk vectors; when it's edited, you must find and delete all 15 and insert the new 17, which needs a **registry** mapping each document to its chunk IDs. Skip re-embedding unchanged documents by comparing a **content hash**.",
+        "A reindex that crashes halfway leaves some documents old and some new. The safe pattern: build a complete new index, test it, then **swap an alias** to point to it in one step. And trace every request: which chunks, from which document and index version, with what scores. Without that, a wrong answer from stale context looks just like the model hallucinating."
+      ],
+      "example": "A refund policy changes from 30 to 14 days. The new text is indexed, but the old chunks were never deleted, so the bot quotes \"30 days\" with full confidence. The trace shows the top chunk came from the old policy document: an indexing bug, not a model problem.",
+      "misconception": "\"Wrong answers mean the LLM is hallucinating.\" Often the model reasoned faithfully over the wrong context. Only chunk-level tracing tells you whether to fix retrieval, chunking or generation.",
+      "reference": { "title": "RAG", "url": "https://arxiv.org/abs/2005.11401" },
+      "quiz": {
+        "question": "A reindex of 10,000 documents crashes at document 6,000. What pattern stops users from seeing a half-updated index?",
+        "options": [
+          "Build a full new index, then switch an alias to it in one step",
+          "Update the live index in place and restart if anything fails",
+          "Pause all searches until the reindex finishes successfully",
+          "Delete the old index first so there's never a mix of versions"
+        ],
+        "answer": 0,
+        "explanation": "Queries keep using the old complete index until the new one is fully built and checked, then switch over atomically."
+      }
+    },
+    {
+      "article": "g-eval",
+      "section": "Why It Works",
+      "anchor": "why-it-works",
+      "type": "pattern",
+      "title": "How do you measure whether an AI's answers are good?",
+      "takeaway": "When a reviewer asks \"how do we know this works?\", an LLM judge done carefully gives you a number you can track.",
+      "body": [
+        "For summaries or support replies there's no single correct answer to compare against. **G-Eval** uses an LLM as a judge, carefully. Give it a precise rubric (\"coherence: each sentence follows from the last…\"). Let it write its own step-by-step checking procedure once per rubric, and save it. Then score each output with those steps.",
+        "Asking for a plain 1–5 score clusters everything on one number. So read the judge's **probabilities** for each score and take the average: 55% \"4\" and 45% \"5\" gives 4.45, fine enough to see a small improvement. If your API doesn't expose probabilities, sample several times and average."
+      ],
+      "example": "Two prompt versions both get \"4\" from a plain judge. With G-Eval they score 4.12 and 4.38 averaged over 200 examples, so you can see that version B is better. Checking 20 of them against human ratings tells you whether to trust the judge.",
+      "misconception": "\"Any capable model makes a fair judge.\" Judges favour text from their own model family and longer answers. Use a judge from a different family, tell it not to reward length, and use a simple parser or classifier for yes/no checks like \"is this valid JSON?\".",
+      "reference": { "title": "2023 paper", "url": "https://arxiv.org/abs/2303.16634" },
+      "quiz": {
+        "question": "Why does G-Eval average over the judge's score probabilities instead of using the printed digit?",
+        "options": [
+          "Plain scores clump on one number; the average shows small differences",
+          "The printed digit is usually wrong, while the probabilities are always right",
+          "Averaging removes the judge's bias toward its own model family",
+          "Probabilities are cheaper to compute than having the model write a digit"
+        ],
+        "answer": 0,
+        "explanation": "A weighted average like 4.45 separates outputs that would both just get \"4\". It doesn't remove self-preference bias."
+      }
+    },
+    {
+      "article": "compiling-an-sop-into-a-3b-model",
+      "section": "The Training Setup: Loss Masking On Assistant Turns",
+      "anchor": "the-training-setup-loss-masking-on-assistant-turns",
+      "type": "tradeoff",
+      "title": "Can a small model learn a whole procedure instead of reading it every time?",
+      "takeaway": "Long instruction prompts cost money on every call. Training a small model on the procedure is a real alternative, with a clear trade-off.",
+      "body": [
+        "An incident-triage procedure written as a 3,500-token prompt gets sent on every turn: about 5,200 input tokens per incident. The experiment: fine-tune a small 3B model on 5,116 example triage conversations (generated by a simulator and checked automatically) so the procedure lives in its **weights**, with a system prompt of just `incident_triage_v1`.",
+        "The key training detail was **loss masking**: only the model's own decisions count as things to learn; alerts and tool outputs are masked out. Otherwise the model wastes its capacity memorizing random metric values and commit hashes it can never predict."
+      ],
+      "example": "Results on 500 new incidents: the tuned 3B model succeeded 93% of the time, Gemini 2.5 Pro with the full prompt 92%, the untuned 3B model with the full prompt 20%. Input tokens fell from 5,200 to 450 per incident, and cost from $1.85 to $0.22 per 1,000.",
+      "misconception": "\"Fine-tuning is always better than prompting.\" A prompt can be changed in a minute; baked-in weights need new data and retraining whenever the procedure changes. It pays off for stable, high-volume workflows.",
+      "reference": { "title": "QLoRA", "url": "https://arxiv.org/abs/2305.14314" },
+      "quiz": {
+        "question": "Why were tool outputs masked out of the training loss?",
+        "options": [
+          "So the model learns decisions, not to guess random tool data",
+          "Tool outputs held private data that couldn't be trained on",
+          "Masking makes the training run faster on a small GPU",
+          "The tools return JSON, which models can't be trained on"
+        ],
+        "answer": 0,
+        "explanation": "Metrics and commit hashes are unpredictable. Learning only from the assistant's actions focuses training on the procedure."
+      }
+    },
+    {
+      "article": "ai-topological-sort",
+      "section": "Topological Sort Beyond Ordering",
+      "anchor": "topological-sort-beyond-ordering",
+      "type": "pattern",
+      "title": "How should an AI pipeline decide what runs first, and what can run together?",
+      "takeaway": "Airflow, Prefect, LangGraph and build tools like Bazel all schedule work with this one classic algorithm.",
+      "body": [
+        "Draw each step (fetch, chunk, embed, retrieve, call the LLM) as a box, with an arrow from A to B when B needs A's output. If there are no loops, that's a **DAG**. A **topological sort** lists the steps so every arrow points forward: producers before consumers. Kahn's algorithm does it in time proportional to steps plus arrows.",
+        "It gives more than an order. Steps at the same level don't depend on each other, so they can run **in parallel**. If the sort can't place every step, there's a **cycle**, a deadlock, caught before anything runs. And if one step's input changes, only the steps downstream of it need re-running."
+      ],
+      "example": "After building the index, `keyword_filter` and `retrieve` both depend only on it, so they run at the same time; `merge_context` waits for both. If someone adds \"summarize depends on critic, critic depends on summarize\", the sort fails at startup with a clear error instead of hanging at 2 a.m.",
+      "misconception": "\"Parallel steps make the pipeline as fast as its fastest step.\" A step that waits on ten others starts only when the slowest finishes. The longest chain of dependent steps (the critical path) sets the total time.",
+      "reference": { "title": "Topological sort", "url": "https://en.wikipedia.org/wiki/Topological_sorting" },
+      "quiz": {
+        "question": "A topological sort can't place all the steps. What does that tell you?",
+        "options": [
+          "There's a cycle: some steps wait on each other forever",
+          "Some steps can run in parallel with each other",
+          "The pipeline has too many steps for the algorithm",
+          "One of the steps failed while it was running"
+        ],
+        "answer": 0,
+        "explanation": "Steps stuck in a loop never reach zero remaining dependencies. That's a deadlock, found before running anything."
+      }
+    }
+  ]
+}

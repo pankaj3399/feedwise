@@ -1,0 +1,132 @@
+{
+  "id": "caching",
+  "title": "Caching & rate limiting",
+  "summary": "What to keep in a small fast memory and what to throw out, how CDNs keep copies fresh worldwide, and how to stop one user from flooding you.",
+  "category": "distributed-systems",
+  "cards": [
+    {
+      "article": "midpoint-insertion-caching-strategy",
+      "section": "Midpoint Insertion Strategy",
+      "anchor": "midpoint-insertion-strategy",
+      "type": "failure",
+      "title": "Why can one big report make the whole database slow for everyone?",
+      "takeaway": "You'll see this when a nightly export or backup runs and every normal query gets slower for a while afterwards.",
+      "body": [
+        "Databases keep recently used pages of data in memory (MySQL calls it the **buffer pool**), because memory is far faster than disk. When it's full, the usual rule is **LRU**: throw out the page that hasn't been used for the longest. Normally 80% or more of reads are served from memory this way.",
+        "Now a query reads an entire big table once, say for a backup. Every page it touches becomes \"most recently used\" and pushes out the pages everyone else actually needs. Afterwards, normal queries miss and go to disk until the memory refills. MySQL's fix is **midpoint insertion**: a newly read page goes into the middle of the list, not the front. Only if it's used a second time does it move to the front. One-off scan pages fall out quickly; popular pages stay."
+      ],
+      "example": "MySQL splits the list into a \"young\" part (about 5/8) and an \"old\" part (about 3/8, set by `innodb_old_blocks_pct = 37`). A 50 GB table scan through a 16 GB buffer pool only churns the old 3/8; the young 5/8 holding your hot pages is untouched.",
+      "misconception": "\"LRU is always a good choice because recent things get used again.\" That's true for normal traffic, but a single big scan is \"recent\" without being useful. Good caches check that something is used twice before treating it as important.",
+      "reference": { "title": "MySQL Dev - Making the Buffer Pool Scan Resistant", "url": "https://dev.mysql.com/doc/refman/8.0/en/innodb-performance-midpoint_insertion.html" },
+      "quiz": {
+        "question": "With midpoint insertion, where does a page read for the first time go?",
+        "options": [
+          "Into the middle of the list, moving to the front only if it's used again",
+          "Straight to the front of the list, like any page that was just used",
+          "To the very end of the list, so it is always the next one thrown out",
+          "Nowhere at all: pages read by a full scan are never kept in memory"
+        ],
+        "answer": 0,
+        "explanation": "Starting in the middle means a page has to prove itself with a second use before it can push out the hot pages."
+      }
+    },
+    {
+      "article": "2q-cache",
+      "section": "2Q Algorithm",
+      "anchor": "2q-algorithm",
+      "type": "pattern",
+      "title": "How do you keep things used only once out of your cache?",
+      "takeaway": "The same idea as the previous card, done differently, and it shows up in databases, CDNs and OS page caches.",
+      "body": [
+        "Plain LRU only looks at how recently something was used, so a page read once, never again, can push out a page that's used all the time. **2Q** adds a probation area. A new item first goes into a small first-in-first-out queue (`A1`). Only if it's asked for again does it move into the main LRU cache (`Am`). Items that are never asked for again just fall out of the probation queue.",
+        "The full version adds a twist: when an item leaves probation, 2Q remembers just its key (not the data) in a second list, `A1-Out`. If that key is asked for again soon, it goes straight into the main cache. This catches items that get a burst of use, go quiet briefly, then come back."
+      ],
+      "example": "A 1,000-page cache gives about 250 slots to probation. A report scans 100,000 pages once: they all pass through probation and fall out, and the 750 hot pages in the main cache never move. A product page viewed twice within a few minutes gets promoted and stays.",
+      "misconception": "\"PostgreSQL uses 2Q.\" Only briefly: in 2005 PostgreSQL replaced ARC with 2Q because of a patent worry, and soon after moved to a simpler \"clock sweep\" method, which it still uses. The idea of testing for a second use lives on in many caches.",
+      "reference": { "title": "2Q: A low overhead high-performance buffer management replacement algorithm", "url": "https://www.semanticscholar.org/paper/2Q%3A-A-Low-Overhead-High-Performance-Buffer-Johnson-Shasha/5fa357b43c8351a5d8e7124429e538ad7d687abc" },
+      "quiz": {
+        "question": "In 2Q, what does an item have to do to get into the main cache?",
+        "options": [
+          "Be asked for again while it's still in probation, or soon after leaving it",
+          "Be asked for once, after which it goes straight to the front of the cache",
+          "Stay in the probation queue for a fixed amount of time without being used",
+          "Be one of the largest items, since those are the most costly to reload"
+        ],
+        "answer": 0,
+        "explanation": "A second request is the proof that an item is worth keeping. One-time items never get past probation."
+      }
+    },
+    {
+      "article": "lfu",
+      "section": "Constant time implementation",
+      "anchor": "constant-time-implementation",
+      "type": "pattern",
+      "title": "How can a cache track \"least often used\" without slowing every read?",
+      "takeaway": "LFU is often dismissed as slow. This shows how to make every operation instant, and when LFU is the right choice.",
+      "body": [
+        "**LFU** throws out the item used the fewest times. The obvious way keeps items in a heap sorted by count, but every read changes a count and reshuffles the heap, which costs `O(log n)`. So people often settle for LRU instead.",
+        "The trick: counts only ever go up by 1. So keep a list of \"buckets\", one for each count that exists (count 1, count 2, count 7…), in order. Each bucket holds the items with that count, and a hash table points from each key to its item. On a read, move the item from its bucket to the next one, creating it if needed. To evict, take any item from the first bucket. Every step is a pointer change: `O(1)`."
+      ],
+      "example": "Items `a` and `b` have been read 7 times, `c` 18 times. Reading `a` moves it from bucket 7 to bucket 8 (created on the spot). When the cache is full, the item to evict is whatever sits in the lowest bucket, found instantly at the front of the list.",
+      "misconception": "\"LFU is always smarter than LRU.\" Plain LFU never forgets: something that was hugely popular last month keeps its high count and can never be evicted. Real LFU caches (Redis's, for example) make counts slowly decay over time.",
+      "reference": { "title": "An O(1) algorithm for implementing the LFU cache eviction scheme", "url": "http://dhruvbird.com/lfu.pdf" },
+      "quiz": {
+        "question": "What makes O(1) LFU possible?",
+        "options": [
+          "Counts only rise by 1, so an item just moves to the next bucket",
+          "It keeps every item in a heap, which is sorted by its use count",
+          "It only updates the counts once a minute, using a background job",
+          "It evicts at random among items, which is close enough to LFU"
+        ],
+        "answer": 0,
+        "explanation": "Because a read changes a count by exactly 1, the item moves to the neighbouring bucket. No sorting is needed."
+      }
+    },
+    {
+      "article": "cdn-content-replication",
+      "section": "Push vs. Pull",
+      "anchor": "push-vs-pull",
+      "type": "pattern",
+      "title": "How does a CDN keep copies of your files fresh in 200 cities?",
+      "takeaway": "Every time you deploy front-end code or images, these mechanics decide whether users get the new version, and how hard your servers get hit.",
+      "body": [
+        "A user in Tokyo fetching a file from Virginia waits 150–200 ms per round trip, often 500 ms or more in total. A CDN keeps copies nearby. Most of the time it **pulls**: the first request in Mumbai misses, the Mumbai server fetches the file (via a regional cache, then your server) and keeps it, and later requests are served locally. For big launches, files can be **pushed** out ahead of time.",
+        "When a file goes viral, 10,000 requests may miss at once. CDNs **coalesce** them: one request goes upstream, the other 9,999 wait and share the answer. Updates spread slowly, so a CDN is eventually consistent; a purge can take minutes to reach every city. That's why the usual trick is to put a version or hash in the file name: a new deploy is simply a new file."
+      ],
+      "example": "You deploy `app.3f9a1c.js` instead of overwriting `app.js`. The new HTML points to the new name, which every CDN server fetches fresh; nobody can get a mix of old and new. For files that must keep their name, `Cache-Control: max-age=60, stale-while-revalidate=300` serves the cached copy instantly while fetching a fresh one in the background.",
+      "misconception": "\"Purging the CDN updates everything instantly.\" Purges reach servers at different times (most in seconds, some stragglers in minutes), and then all of them ask your server for the file at once. Versioned file names avoid both problems.",
+      "quiz": {
+        "question": "Why do teams put a hash in file names, like `app.3f9a1c.js`, for CDN delivery?",
+        "options": [
+          "Each version gets a new name, so there's no stale copy to purge",
+          "CDNs only cache files whose names include a hash of their content",
+          "The hash makes the file smaller, so it downloads faster for users",
+          "It hides the file's real name so that attackers can't find it"
+        ],
+        "answer": 0,
+        "explanation": "A new name is a brand-new object for the CDN, so users get the new version immediately and old copies can expire on their own."
+      }
+    },
+    {
+      "article": "sliding-window-ratelimiter",
+      "section": "The algorithm",
+      "anchor": "the-algorithm",
+      "type": "pattern",
+      "title": "How do you stop one user from sending 1,000 requests a second?",
+      "takeaway": "Every public API needs a rate limiter, and it runs on every request, so it has to be both correct and very fast.",
+      "body": [
+        "A **rate limiter** allows each user (or key, or IP) at most N requests per time window, and rejects the rest. The **sliding window** version asks, for every request: \"how many requests has this key made in the last T seconds?\" If it's under the limit, let it through and count it.",
+        "Storing every request's timestamp is costly, so instead keep a counter per second (or per minute for long windows) and add up the counters inside the window, deleting older ones. The counts live in fast memory like Redis, split across machines by key. Two details matter: the increment must be **atomic**, or two requests at once both read 4 and both write 5; and the limit settings change rarely, so cache them."
+      ],
+      "example": "Limit: 5 requests per second for user 241531. Counters: {second 100: 3, second 101: 2}. At second 101.5, the window holds about 5 requests, so this one is rejected. For a 1-hour window, counting per minute means adding up 60 counters per request instead of 3,600.",
+      "misconception": "\"A simple counter that resets every minute is good enough.\" A **fixed window** lets a user send the full limit at 0:59 and again at 1:00: double the limit in 2 seconds. Sliding windows close that gap.",
+      "reference": { "title": "Building a sliding window rate limiter with Redis", "url": "https://engagor.github.io/blog/2017/05/02/sliding-window-rate-limiter-redis/" },
+      "quiz": {
+        "question": "A limit of 100 requests per minute uses a counter that resets on the minute. How many requests can a user squeeze into 2 seconds?",
+        "options": ["200", "100", "50", "101"],
+        "answer": 0,
+        "explanation": "100 at 0:59 and another 100 at 1:00 both pass. A sliding window would count both against the same last-60-seconds limit."
+      }
+    }
+  ]
+}

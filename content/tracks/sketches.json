@@ -1,0 +1,128 @@
+{
+  "id": "sketches",
+  "title": "Counting huge data with tiny memory",
+  "summary": "Probabilistic tricks that answer \"have I seen this?\", \"how many?\" and \"how similar?\" using a few kilobytes, by accepting a small, known error.",
+  "category": "algorithms-and-data-structures",
+  "cards": [
+    {
+      "article": "bloom-filters",
+      "section": "The Fundamental Structure",
+      "anchor": "the-fundamental-structure",
+      "type": "concept",
+      "title": "How can you check \"have I seen this?\" without storing the things?",
+      "takeaway": "Databases, crawlers, CDNs and recommenders all use this to skip expensive lookups, so it's worth knowing exactly what it can and can't promise.",
+      "body": [
+        "A **Bloom filter** is a row of bits, all starting at 0, plus a few hash functions. To add an item, hash it, say, 3 ways to get 3 positions, and set those bits to 1. To check an item, look at its 3 positions. If any is 0, the item was **definitely never added**. If all are 1, it was **probably** added, because other items might have set those same bits.",
+        "So it can say \"maybe\" when the true answer is \"no\" (a **false positive**), but never \"no\" when the answer is \"yes\". With about 10 bits per item you get roughly a 1% false-positive rate, whatever size the items are. You can't delete from a plain Bloom filter: clearing a bit might erase other items too."
+      ],
+      "example": "A database keeps a Bloom filter for each file on disk. Looking up key 42, it asks each file's filter first: 9 out of 10 say \"definitely not here\", so only 1 file is read from disk. If that one turns out to be a false positive, the cost is one wasted read, not a wrong answer.",
+      "misconception": "\"A Bloom filter can tell me something is in the set.\" It can only tell you something is definitely not in the set. A \"yes\" always needs checking somewhere else if being wrong matters.",
+      "reference": { "title": "Kirsch and Mitzenmacher", "url": "https://www.eecs.harvard.edu/~michaelm/postscripts/esa2006a.pdf" },
+      "quiz": {
+        "question": "A Bloom filter says an item is present. What do you actually know?",
+        "options": [
+          "It's probably present, but could be a false positive",
+          "It's definitely present, because Bloom filters never lie",
+          "It was present once, but might have been deleted since",
+          "Nothing at all; only a \"no\" answer carries any meaning"
+        ],
+        "answer": 0,
+        "explanation": "All the item's bits are 1, but other items may have set them. Only a 0 bit gives a guaranteed answer: definitely not present."
+      }
+    },
+    {
+      "article": "morris-counter",
+      "section": "The Morris' Algorithm",
+      "anchor": "the-morris-algorithm",
+      "type": "concept",
+      "title": "How can 8 bits count to a billion?",
+      "takeaway": "The idea behind this 1977 trick, randomly deciding whether to count, shows up again in Redis's LFU counters and in streaming analytics.",
+      "body": [
+        "Robert Morris had an 8-bit counter (max 255) and needed to count far more events. His idea: don't store the count, store roughly its **logarithm**. When the stored value is `v`, the true count is about `2^v`. Each new event bumps `v` by 1 only with probability `1/2^v`: almost always when `v` is small, and very rarely when it's big.",
+        "On average, this rises at exactly the right rate, so `2^v − 1` is a fair estimate of the true count. The error stays roughly the same as a percentage whether you've counted 100 or 100 million. And since `v` only needs to reach about `log₂(n)`, storing it takes about `log log n` bits."
+      ],
+      "example": "After 1,000 events, `v` is likely around 10 (2^10 ≈ 1,024). The next event increments it only with chance 1/1,024. A counter holding 30 represents about a billion events, and 30 fits in 5 bits. Redis's LFU eviction uses a similar random-increment counter in just 8 bits per key.",
+      "misconception": "\"Approximate counting means the number is basically random.\" A single Morris counter is noisy, but its error is predictable, and averaging a few independent counters tightens it a lot. It's approximate in a controlled, measurable way.",
+      "reference": { "title": "Counting large number of events in small registers", "url": "http://www.inf.ed.ac.uk/teaching/courses/exc/reading/morris.pdf" },
+      "quiz": {
+        "question": "A Morris counter currently stores 10. Roughly how likely is the next event to change it?",
+        "options": ["About 1 in 1,000", "About 1 in 10", "About 1 in 2", "Every event changes it"],
+        "answer": 0,
+        "explanation": "The chance of bumping is 1/2^v, so with v = 10 it's 1/1,024. Each step up represents roughly double the events of the last."
+      }
+    },
+    {
+      "article": "flajolet-martin",
+      "section": "The Flajolet-Martin Algorithm",
+      "anchor": "the-flajolet-martin-algorithm",
+      "type": "concept",
+      "title": "How can you count unique visitors without remembering them?",
+      "takeaway": "This is the idea inside HyperLogLog, which powers `COUNT(DISTINCT)` estimates in Redis, BigQuery, Presto and most analytics tools.",
+      "body": [
+        "Counting distinct items exactly means remembering every item you've seen: 100 million user IDs is about 800 MB. **Flajolet–Martin** remembers almost nothing. Hash each item into a random-looking binary number and look at how many zeros it ends with. Half of all hashes end in at least one 0, a quarter in at least two, one in 1,024 in at least ten.",
+        "So if the most trailing zeros you've ever seen is 10, you've probably seen about 2^10 ≈ 1,000 different items. Repeats don't matter: the same item always produces the same hash, so seeing it again changes nothing. One estimate is rough, so real versions (like **HyperLogLog**) split items into many buckets and average them, getting within about 1–2% using a few kilobytes."
+      ],
+      "example": "Count unique words in a book. A hash set holding every word gives 7,150. Flajolet–Martin, tracking only which zero-counts appeared in a tiny bit-vector, estimated 7,606: about 6% off, using a few bytes instead of storing every word.",
+      "misconception": "\"Popular items skew the estimate.\" Frequency doesn't matter at all: an item seen a million times hashes to the same value as when seen once. Only the number of different items affects the result.",
+      "reference": { "title": "Probabilistic Counting Algorithms for Data Base Applications", "url": "http://algo.inria.fr/flajolet/Publications/FlMa85.pdf" },
+      "quiz": {
+        "question": "Why does seeing the same user 1,000 times not inflate a Flajolet–Martin count?",
+        "options": [
+          "The same user always hashes to the same value, so nothing changes",
+          "The algorithm keeps a list of users it has already counted",
+          "Repeated users are removed by sampling only every 1,000th event",
+          "It does inflate the count, which is why the result is rough"
+        ],
+        "answer": 0,
+        "explanation": "The estimate only depends on which hash patterns have appeared. Repeats produce the same pattern, so they add nothing."
+      }
+    },
+    {
+      "article": "theta-sketches",
+      "section": "Set operations: the thing that makes Theta sketches irreplaceable",
+      "anchor": "set-operations-the-thing-that-makes-theta-sketches-irreplaceable",
+      "type": "tradeoff",
+      "title": "How do you estimate \"users who saw ad A but not ad B\"?",
+      "takeaway": "HyperLogLog can count and merge, but not intersect. When analytics needs overlaps, this is the tool, and it has a trap.",
+      "body": [
+        "A **Theta sketch** hashes every item to a number between 0 and 1 and keeps only the hashes below a cutoff, **theta**. Start with theta = 1 (keep everything). When too many are kept, lower theta to keep roughly the smallest k. The estimate is simple: kept count ÷ theta. If theta is 0.01 and you kept 4,000, there were about 400,000 items.",
+        "Because the same user always hashes to the same number, two sketches can be combined: take the smaller theta, then keep the hashes both sketches have (intersection), either has (union), or only one has (difference). That's what HyperLogLog can't do. The cost: about 30x more memory than HLL, and **intersections of small overlaps are very inaccurate**, because very few kept hashes land in the overlap."
+      ],
+      "example": "Two campaigns each reached 1 million users, and 1,000 saw both. With k = 4,096, theta ≈ 0.004, so you'd expect to keep about 4 of the 1,000 shared users. Estimating 1,000 from 4 samples gives an error of around ±70%: nearly useless. A 500,000-user overlap would be estimated within about 2%.",
+      "misconception": "\"If the sketch is accurate to 1.6%, every query is.\" That's the error for a straight count. The error of an intersection grows with how small the overlap is compared with the union. Always check the sketch's upper and lower bounds, not just its estimate.",
+      "reference": { "title": "Theta Sketch Framework", "url": "https://arxiv.org/abs/1510.01455" },
+      "quiz": {
+        "question": "When is a Theta sketch intersection most likely to be badly wrong?",
+        "options": [
+          "When the overlap is tiny compared with the two sets",
+          "When the two sets are about the same size as each other",
+          "When the sketch has seen fewer items than its size k",
+          "When you union several sketches together beforehand"
+        ],
+        "answer": 0,
+        "explanation": "Few kept hashes fall in a small overlap, so the estimate rests on a handful of samples. Below k items the sketch is in exact mode."
+      }
+    },
+    {
+      "article": "jaccard-minhash",
+      "section": "MinHash",
+      "anchor": "minhash",
+      "type": "pattern",
+      "title": "How do you find near-duplicate pages among millions without comparing every pair?",
+      "takeaway": "Search engines, plagiarism checkers and dataset cleaners for AI training all use this to spot \"almost the same\" content.",
+      "body": [
+        "How alike are two sets, say the words in two documents? **Jaccard similarity** = shared items ÷ total distinct items: 1 means identical, 0 means nothing in common. Computing it for every pair of a million documents means about 500 billion comparisons of whole sets.",
+        "**MinHash** gives each document a short fingerprint. Hash every word with one hash function and keep only the smallest hash. Here's the magic: the chance that two documents have the same smallest hash is exactly their Jaccard similarity. Repeat with, say, 128 different hash functions; the fraction of the 128 that match estimates the similarity. Now you compare 128 numbers instead of whole documents, and fingerprints can be grouped so only likely matches get compared at all."
+      ],
+      "example": "Document A has words {cat, dog, fish}, B has {cat, dog, bird}: 2 shared out of 4 distinct, so Jaccard = 0.5. Across 128 MinHash functions, about 64 give A and B the same minimum. Two copies of a news story differing only in the byline would match on about 120 of 128.",
+      "misconception": "\"MinHash finds documents with similar meaning.\" It compares exact sets of words or word-chunks. \"car\" and \"automobile\" look completely different to it. For meaning, you need embeddings, which come up in the AI track.",
+      "reference": { "title": "MinHash Wikipedia", "url": "https://en.wikipedia.org/wiki/MinHash" },
+      "quiz": {
+        "question": "Two sets have the same minimum hash for 96 out of 128 hash functions. What's their estimated Jaccard similarity?",
+        "options": ["0.75", "0.5", "0.96", "0.25"],
+        "answer": 0,
+        "explanation": "The chance of a matching minimum equals the Jaccard similarity, so 96 ÷ 128 = 0.75."
+      }
+    }
+  ]
+}
