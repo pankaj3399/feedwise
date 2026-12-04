@@ -4,7 +4,7 @@ import { feedData, allIdeas, quizBank } from "./content";
 import { categoryOf, CATEGORIES } from "./categories";
 import type { Collection, Highlight, Mastery, Stats, User, UserState } from "./types";
 import { parseHighlightSegments } from "./highlight";
-import { addDays, dayLabel, todayIn } from "./utils";
+import { addDays, dayLabel, rand, todayIn } from "./utils";
 
 export async function getUserState(userId: string): Promise<UserState> {
   const [stateRows, interestRows, collectionRows] = await Promise.all([
@@ -181,23 +181,30 @@ export async function getTodayQuizAttempts(userId: string, timezone: string) {
   return { today, attempts: rows };
 }
 
+/**
+ * Daily recall: questions on cards the reader has already read come first,
+ * shuffled per day. Only if there are not enough does it top up with the
+ * earliest unread steps (followed topics first), so a new reader is quizzed on
+ * what they are about to meet rather than on the end of a track.
+ */
 export function quizzesFor(ideas: string[], interests: string[], today: string, count = 5) {
   const readSet = new Set(ideas);
   const interestSet = new Set(interests);
-  const preferred = quizBank.filter((q) => {
-    if (readSet.has(q.ideaId)) return true;
-    const article = feedData.articles[q.article];
-    return article ? interestSet.has(article.category) : false;
+  const stepOf = new Map(allIdeas.map((idea) => [idea.id, idea.part ?? 1]));
+  const ranked = quizBank.map((quiz) => {
+    const read = readSet.has(quiz.ideaId);
+    const followed = interestSet.has(feedData.articles[quiz.article]?.category ?? "");
+    return {
+      quiz,
+      tier: read ? 0 : followed ? 1 : 2,
+      step: read ? 0 : (stepOf.get(quiz.ideaId) ?? 99),
+      shuffle: rand(`${today}:${quiz.id}`),
+    };
   });
-  const source = preferred.length >= count ? preferred : quizBank;
-  const seed = Number(today.replace(/-/g, "")) || 1;
-  return [...source]
-    .sort((a, b) => {
-      const ah = (seed * 2654435761 + a.id.length * 97 + a.id.charCodeAt(0)) % 1000;
-      const bh = (seed * 2654435761 + b.id.length * 97 + b.id.charCodeAt(0)) % 1000;
-      return ah - bh;
-    })
-    .slice(0, count);
+  return ranked
+    .sort((a, b) => a.tier - b.tier || a.step - b.step || a.shuffle - b.shuffle)
+    .slice(0, count)
+    .map((entry) => entry.quiz);
 }
 
 export function relatedIdeas(ideaId: string, limit = 4) {

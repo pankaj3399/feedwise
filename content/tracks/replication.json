@@ -1,5 +1,6 @@
 {
   "id": "replication",
+  "order": 1,
   "title": "Replication: keeping copies in sync",
   "summary": "Why databases keep copies, and every problem that follows from it: lag, lost writes, stale reads, conflicts and quorums.",
   "category": "distributed-systems",

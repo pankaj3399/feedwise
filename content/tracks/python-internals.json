@@ -1,5 +1,6 @@
 {
   "id": "python-internals",
+  "order": 13,
   "title": "Inside Python: how the interpreter really works",
   "summary": "What Python does under the hood: how objects are built in C, why some values are shared, how code becomes bytecode, and how features like iteration and decorators are wired in.",
   "category": "systems-internals",

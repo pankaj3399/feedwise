@@ -57,6 +57,8 @@ export function buildFeed({
     }
   }
 
+  const trackOrder = new Map((data.tracks ?? []).map((t) => [t.id, t.order]));
+
   const now = Date.now();
   const grouped = new Map<string, Idea[]>();
 
@@ -83,15 +85,18 @@ export function buildFeed({
       const article = data.articles[slug];
       const category = article.category;
       const age = articleAgeDays(article, now);
-      // Tracks are the curated way in, so they rank as if brand new until read.
-      const recency = isTrack ? 100 : Math.exp(-age / 420) * 100;
+      // Tracks are the curated way in. They rank above loose essays and follow
+      // the curriculum order, so a track's prerequisites come before it; no
+      // jitter, or neighbouring tracks would swap places at random.
+      const order = isTrack ? (trackOrder.get(key.slice("track:".length)) ?? 99) : 0;
+      const recency = isTrack ? 140 - order * 5 : Math.exp(-age / 420) * 100;
       const interest = interestSet.has(category) ? 45 : 0;
       const affinityBoost = Math.min(affinity[category] || 0, 40) * 1.5;
-      const jitter = rand(`${seed}:${key}`) * 16;
+      const jitter = isTrack ? 0 : rand(`${seed}:${key}`) * 16;
       const readCount = list.filter((idea) => readSet.has(idea.id)).length;
       const readPenalty = (readCount / Math.max(1, list.length)) * 90;
       const savedBoost = list.filter((idea) => savedSet.has(idea.id)).length * 2;
-      const fresh = rand(`${seed}:fresh:${key}`) * 3;
+      const fresh = isTrack ? 0 : rand(`${seed}:fresh:${key}`) * 3;
 
       return {
         article,

@@ -55,7 +55,9 @@ const tracks = [];
   }
   for (const file of files) {
     const track = JSON.parse(await fs.readFile(path.join(dir, file), "utf8"));
-    tracks.push({ id: track.id, title: track.title, summary: track.summary, category: track.category });
+    if (!Number.isInteger(track.order)) trackErrors.push(`${track.id}: "order" (curriculum position) must be an integer`);
+    else if (tracks.some((t) => t.order === track.order)) trackErrors.push(`${track.id}: order ${track.order} is already used`);
+    tracks.push({ id: track.id, order: track.order, title: track.title, summary: track.summary, category: track.category });
     const total = track.cards.length;
     track.cards.forEach((card, index) => {
       const where = `${track.id}/${index + 1}`;

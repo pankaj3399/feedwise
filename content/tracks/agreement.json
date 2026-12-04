@@ -1,5 +1,6 @@
 {
   "id": "agreement",
+  "order": 5,
   "title": "Failure, time & agreement",
   "summary": "Why machines can't trust the network or their clocks, how they notice each other dying, and how they still agree on one answer.",
   "category": "distributed-systems",
@@ -17,7 +18,10 @@
       ],
       "example": "Your service asks the payment service to charge ₹999. After 5 seconds, no reply. Did the charge fail, or did it succeed and the reply get lost? Retry blindly and the customer may pay twice. The fix is to send a unique request ID with the charge, so the payment service can spot a repeat and ignore it.",
       "misconception": "\"Our servers are in the same data centre, so the network is basically reliable.\" Switches restart, links get congested and packets drop even inside one building. Short distances make failures rarer, not impossible.",
-      "reference": { "title": "Fallacies of distributed computing", "url": "https://en.wikipedia.org/wiki/Fallacies_of_distributed_computing" },
+      "reference": {
+        "title": "Fallacies of distributed computing",
+        "url": "https://en.wikipedia.org/wiki/Fallacies_of_distributed_computing"
+      },
       "quiz": {
         "question": "A call to another service times out. What do you actually know?",
         "options": [
@@ -93,7 +97,10 @@
       ],
       "example": "On a calm network, heartbeats arrive every 1,000 ms ± 20 ms, so a 1,500 ms gap pushes φ very high. On a busy link where gaps vary from 800 to 2,000 ms, the same 1,500 ms gap barely moves φ. Cassandra marks a node down at φ = 8, meaning it would be wrong only about once in 100 million times.",
       "misconception": "\"A smarter detector can know for sure that a server is dead.\" No detector can tell \"crashed\" from \"very slow\". Phi accrual just puts a number on how confident you can be, so you choose the risk instead of guessing a timeout.",
-      "reference": { "title": "paper", "url": "https://pdfs.semanticscholar.org/11ae/4c0c0d0c36dc177c1fff5eb84fa49aa3e1a8.pdf" },
+      "reference": {
+        "title": "paper",
+        "url": "https://pdfs.semanticscholar.org/11ae/4c0c0d0c36dc177c1fff5eb84fa49aa3e1a8.pdf"
+      },
       "quiz": {
         "question": "With phi accrual, a 3-second silence makes φ jump high on one link but stay low on another. Why?",
         "options": [
@@ -119,7 +126,10 @@
       ],
       "example": "A customer deposits money at a branch whose server, A, is correct, then withdraws at branch B, whose clock is 300 ms behind. The withdrawal gets an earlier timestamp than the deposit. A report sorted by time shows money taken out before it was put in. In builds, a server clock ahead of yours can make `make` think a file you just edited is older than its compiled output, and skip rebuilding it.",
       "misconception": "\"Use the system clock to measure how long something took.\" If NTP adjusts it mid-way, you can get a negative duration. Measure durations with a **monotonic** clock (like `time.monotonic()` in Python), which only ever moves forward.",
-      "reference": { "title": "Lamport timestamps", "url": "https://en.wikipedia.org/wiki/Lamport_timestamp" },
+      "reference": {
+        "title": "Lamport timestamps",
+        "url": "https://en.wikipedia.org/wiki/Lamport_timestamp"
+      },
       "quiz": {
         "question": "Your code measures a request's duration as `end_wall_time - start_wall_time` and sometimes gets a negative number. Why?",
         "options": [
@@ -145,10 +155,18 @@
       ],
       "example": "Machine A's counter is 4; it sends a message stamped 5. Machine B's counter was 2; on receiving, it sets its counter to max(2, 5) + 1 = 6. Anything B does next is numbered after A's message, even if B's wall clock is an hour behind.",
       "misconception": "\"A lower Lamport number means it happened first.\" Only for events linked by messages. Two events on machines that never talked may be numbered 5 and 7 with no real order between them; telling those apart needs vector clocks.",
-      "reference": { "title": "Lamport timestamps", "url": "https://en.wikipedia.org/wiki/Lamport_timestamp" },
+      "reference": {
+        "title": "Lamport timestamps",
+        "url": "https://en.wikipedia.org/wiki/Lamport_timestamp"
+      },
       "quiz": {
         "question": "A machine's Lamport counter is 10. It receives a message stamped 4. What is its counter after receiving?",
-        "options": ["11", "5", "14", "10"],
+        "options": [
+          "11",
+          "5",
+          "14",
+          "10"
+        ],
         "answer": 0,
         "explanation": "Take the larger of your own counter and the message's (10), then add 1."
       }
@@ -191,7 +209,10 @@
       ],
       "example": "In a 5-server group, the leader sends \"write #812: move $100 from A to B\" to all 5, and it's committed when 3 reply. Two servers can be down and writes still go through. If the leader dies, another server starts round one with a higher number and learns any half-finished writes from the replies, so nothing committed is lost.",
       "misconception": "\"Why not require every server to agree?\" Then one dead server would stop everything. Any two majorities always share at least one server, and that shared server is enough to stop two conflicting decisions.",
-      "reference": { "title": "1989 paper", "url": "https://lamport.azurewebsites.net/pubs/lamport-paxos.pdf" },
+      "reference": {
+        "title": "1989 paper",
+        "url": "https://lamport.azurewebsites.net/pubs/lamport-paxos.pdf"
+      },
       "quiz": {
         "question": "Why does Multi-Paxos need about half the messages per write that basic Paxos does?",
         "options": [
@@ -217,7 +238,10 @@
       ],
       "example": "A workflow charges a payment (done, result saved), then the worker crashes during \"provision server\". A new worker replays: `charge_payment` returns the saved result instantly without charging again, and `provision_server` runs for real. The workflow can even sleep for 30 days in a durable timer, using nothing while it waits.",
       "misconception": "\"I can edit a workflow's code freely, it's just a function.\" Workflows that are already running will replay with your new code. If you reorder or rename steps, the replay no longer matches the history and they fail. Changing workflow code needs versioning, like a database migration.",
-      "reference": { "title": "durable execution", "url": "https://docs.temporal.io/concepts/what-is-durable-execution" },
+      "reference": {
+        "title": "durable execution",
+        "url": "https://docs.temporal.io/concepts/what-is-durable-execution"
+      },
       "quiz": {
         "question": "Why can't Temporal workflow code call `random.random()` or read the current time directly?",
         "options": [

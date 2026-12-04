@@ -39,6 +39,7 @@ export default async function FeedPage({
       initialState={state}
       initialIdeas={ideas.slice(0, 12)}
       initialArticles={feedData.articles}
+      dataVersion={feedData.generatedAt}
       quizzes={quizBank}
       seed={seed}
       initialTopic={topic}

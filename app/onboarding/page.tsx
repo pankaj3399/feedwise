@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { OnboardingClient } from "@/components/onboarding/OnboardingClient";
 import { requireCurrentUser } from "@/lib/session";
 import { getUserState, topicSummary } from "@/lib/state";
-import { allArticles, allIdeas } from "@/lib/content";
+import { allIdeas } from "@/lib/content";
 
 export const metadata: Metadata = { title: "Welcome" };
 
@@ -18,7 +18,7 @@ export default async function OnboardingPage() {
       topics={topicSummary()}
       initialInterests={state.interests}
       ideas={allIdeas.length.toLocaleString("en-US")}
-      essays={String(allArticles.length)}
+      essays={String(new Set(allIdeas.map((idea) => idea.article)).size)}
     />
   );
 }

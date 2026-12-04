@@ -1,5 +1,6 @@
 {
   "id": "career",
+  "order": 14,
   "title": "Engineering with AI, and growing your career",
   "summary": "How AI agents change what databases and teams must guard against, why skills expire, and practical frameworks for learning, staying unblocked, setting goals and choosing jobs.",
   "category": "career-growth",
@@ -17,7 +18,10 @@
       ],
       "example": "An agent sends refund #T-881 and its network call times out, so it retries. Both attempts carry the key `task-881:refund`. The unique constraint rejects the second insert, the agent sees success either way, and the customer is refunded once, not twice.",
       "misconception": "\"Our app code already checks permissions, so the database role can be broad.\" An agent isn't a fixed set of code paths; it can write any query its role allows. Give each kind of agent its own minimal database role, and ask \"what's the worst it could do if its reasoning goes wrong?\"",
-      "reference": { "title": "PgBouncer", "url": "https://www.pgbouncer.org/" },
+      "reference": {
+        "title": "PgBouncer",
+        "url": "https://www.pgbouncer.org/"
+      },
       "quiz": {
         "question": "An agent retries a payment after a timeout. What stops a double charge?",
         "options": [
@@ -43,7 +47,10 @@
       ],
       "example": "With PgBouncer in transaction mode, 20 real Postgres connections can serve 500 agent sessions, because each agent borrows a connection only for the few milliseconds of each transaction, not the whole multi-step task.",
       "misconception": "\"A slow agent query is like a slow user query: someone will notice.\" A slow user query gets complaints. An agent just waits and carries on, maybe with bad data. You need timeouts and per-agent query tagging, because no human is watching.",
-      "reference": { "title": "PgBouncer", "url": "https://www.pgbouncer.org/" },
+      "reference": {
+        "title": "PgBouncer",
+        "url": "https://www.pgbouncer.org/"
+      },
       "quiz": {
         "question": "Why do agents hold database connections much longer than web requests?",
         "options": [
@@ -144,7 +151,10 @@
       ],
       "example": "Ten years ago you might have learned jQuery's API and the idea of caching with eviction policies. The jQuery knowledge is mostly obsolete. LRU, scan resistance and cache invalidation (the caching track) still apply to every CDN, database and CPU you'll touch.",
       "misconception": "\"Years of experience always beat freshness.\" Experience doesn't age evenly: tool-specific experience fades, fundamentals don't. AI also takes over more of the tool-level work, which makes deep understanding and judgment more valuable, not less.",
-      "reference": { "title": "half-life of knowledge", "url": "https://en.wikipedia.org/wiki/Half-life_of_knowledge" },
+      "reference": {
+        "title": "half-life of knowledge",
+        "url": "https://en.wikipedia.org/wiki/Half-life_of_knowledge"
+      },
       "quiz": {
         "question": "Which knowledge is likely to have the longest half-life?",
         "options": [

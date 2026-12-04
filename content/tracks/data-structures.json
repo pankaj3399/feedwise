@@ -1,5 +1,6 @@
 {
   "id": "data-structures",
+  "order": 10,
   "title": "Data structures that remember & search faster",
   "summary": "Structures that keep every old version for undo and time travel, and a trick that turns many binary searches into one.",
   "category": "algorithms-and-data-structures",
@@ -17,7 +18,10 @@
       ],
       "example": "A balanced tree holds 1,000,000 items, so it's about 20 levels deep. Changing one item copies 20 nodes, not a million. Version 1 and version 2 now differ in 20 nodes and share the other 999,980. That's how Clojure's maps, Immer, and many functional languages make \"immutable\" updates cheap.",
       "misconception": "\"Immutable data means copying the whole thing on every change.\" With structural sharing, an update copies only a tiny path. What it does cost is a little extra memory and pointer-hopping compared with changing things in place.",
-      "reference": { "title": "Making Data Structures Persistent", "url": "https://www.cs.cmu.edu/~sleator/papers/making-data-structures-persistent.pdf" },
+      "reference": {
+        "title": "Making Data Structures Persistent",
+        "url": "https://www.cs.cmu.edu/~sleator/papers/making-data-structures-persistent.pdf"
+      },
       "quiz": {
         "question": "In a tree with path copying, what does updating one leaf copy?",
         "options": [
@@ -43,7 +47,10 @@
       ],
       "example": "Start with [9, 6, 3, 5, 1] as version a0. Version a1 = \"a0, but index 1 is 7\". Version a2 = \"a0, but index 4 is 9\". Reading a1[1] walks one step and finds 7. If you're going to read a1 a lot, re-root: the real array becomes [9, 7, 3, 5, 1] and a0 becomes \"a1, but index 1 is 6\".",
       "misconception": "\"Persistent means slow.\" Writes here are faster than a full copy, O(1) instead of O(n). Reads are only slow when you jump between distant versions; re-rooting makes reads fast when you stay on one version.",
-      "reference": { "title": "A Persistent Union-Find Data Structure", "url": "https://www.lri.fr/~filliatr/ftp/publis/puf-wml07.pdf" },
+      "reference": {
+        "title": "A Persistent Union-Find Data Structure",
+        "url": "https://www.lri.fr/~filliatr/ftp/publis/puf-wml07.pdf"
+      },
       "quiz": {
         "question": "With Baker's trick, what does creating a new version of the array cost?",
         "options": [
@@ -69,7 +76,10 @@
       ],
       "example": "10 lists of 1,000,000 items. Ten separate binary searches: about 10 × 20 = 200 comparisons. With fractional cascading: about 20 comparisons for the top list plus about 2 per level for the other 9, around 38 in all, using at most twice the memory.",
       "misconception": "\"Precomputing to save search time always needs lots of extra space.\" Promoting only every other item down the chain keeps the extra memory bounded (at most double) while still removing almost all the repeated searching.",
-      "reference": { "title": "Fractional Cascading - Original Paper by Bernard Chazelle and Leonidas Guibas", "url": "https://www.cs.princeton.edu/~chazelle/pubs/FractionalCascading1.pdf" },
+      "reference": {
+        "title": "Fractional Cascading - Original Paper by Bernard Chazelle and Leonidas Guibas",
+        "url": "https://www.cs.princeton.edu/~chazelle/pubs/FractionalCascading1.pdf"
+      },
       "quiz": {
         "question": "After the first binary search, how does fractional cascading find the position in the next list?",
         "options": [

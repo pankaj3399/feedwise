@@ -40,9 +40,11 @@ import { cn } from "@/lib/utils";
 
 let feedPromise: Promise<FeedData> | null = null;
 
-function loadFeed(): Promise<FeedData> {
+// The version (the build time) is in the URL so the offline cache, which serves
+// a stored copy first, can never hand back a library from an older build.
+function loadFeed(version: string): Promise<FeedData> {
   if (!feedPromise) {
-    feedPromise = fetch("/data/feed.json").then((response) => {
+    feedPromise = fetch(`/data/feed.json?v=${encodeURIComponent(version)}`).then((response) => {
       if (!response.ok) throw new Error("Could not load the library");
       return response.json() as Promise<FeedData>;
     });
@@ -82,6 +84,7 @@ export function FeedClient({
   initialState,
   initialIdeas,
   initialArticles,
+  dataVersion,
   quizzes,
   seed,
   initialTopic,
@@ -91,6 +94,8 @@ export function FeedClient({
   initialState: UserState;
   initialIdeas: Idea[];
   initialArticles: Record<string, Article>;
+  /** Build stamp of the library, used to fetch the matching feed.json. */
+  dataVersion: string;
   quizzes: Quiz[];
   seed: string;
   initialTopic?: string;
@@ -137,7 +142,7 @@ export function FeedClient({
 
   useEffect(() => {
     let cancelled = false;
-    loadFeed()
+    loadFeed(dataVersion)
       .then((loaded) => {
         if (!cancelled) setData(loaded);
       })
@@ -153,7 +158,7 @@ export function FeedClient({
     return () => {
       cancelled = true;
     };
-  }, [toast]);
+  }, [dataVersion, toast]);
 
   useEffect(() => {
     const onPop = () => {

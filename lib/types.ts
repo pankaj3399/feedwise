@@ -74,6 +74,8 @@ export type Idea = {
 
 export type Track = {
   id: string;
+  /** Position in the curriculum: lower tracks are prerequisites for higher ones. */
+  order: number;
   title: string;
   summary: string;
   category: string;

@@ -1,5 +1,6 @@
 {
   "id": "randomness",
+  "order": 11,
   "title": "Randomness, secret messages & guessing well",
   "summary": "How computers fake randomness, why simple ciphers break, how to hide a message in a picture, and how evolution-style search finds good answers fast.",
   "category": "algorithms-and-data-structures",

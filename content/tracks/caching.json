@@ -1,5 +1,6 @@
 {
   "id": "caching",
+  "order": 6,
   "title": "Caching & rate limiting",
   "summary": "What to keep in a small fast memory and what to throw out, how CDNs keep copies fresh worldwide, and how to stop one user from flooding you.",
   "category": "distributed-systems",
@@ -17,7 +18,10 @@
       ],
       "example": "MySQL splits the list into a \"young\" part (about 5/8) and an \"old\" part (about 3/8, set by `innodb_old_blocks_pct = 37`). A 50 GB table scan through a 16 GB buffer pool only churns the old 3/8; the young 5/8 holding your hot pages is untouched.",
       "misconception": "\"LRU is always a good choice because recent things get used again.\" That's true for normal traffic, but a single big scan is \"recent\" without being useful. Good caches check that something is used twice before treating it as important.",
-      "reference": { "title": "MySQL Dev - Making the Buffer Pool Scan Resistant", "url": "https://dev.mysql.com/doc/refman/8.0/en/innodb-performance-midpoint_insertion.html" },
+      "reference": {
+        "title": "MySQL Dev - Making the Buffer Pool Scan Resistant",
+        "url": "https://dev.mysql.com/doc/refman/8.0/en/innodb-performance-midpoint_insertion.html"
+      },
       "quiz": {
         "question": "With midpoint insertion, where does a page read for the first time go?",
         "options": [
@@ -43,7 +47,10 @@
       ],
       "example": "A 1,000-page cache gives about 250 slots to probation. A report scans 100,000 pages once: they all pass through probation and fall out, and the 750 hot pages in the main cache never move. A product page viewed twice within a few minutes gets promoted and stays.",
       "misconception": "\"PostgreSQL uses 2Q.\" Only briefly: in 2005 PostgreSQL replaced ARC with 2Q because of a patent worry, and soon after moved to a simpler \"clock sweep\" method, which it still uses. The idea of testing for a second use lives on in many caches.",
-      "reference": { "title": "2Q: A low overhead high-performance buffer management replacement algorithm", "url": "https://www.semanticscholar.org/paper/2Q%3A-A-Low-Overhead-High-Performance-Buffer-Johnson-Shasha/5fa357b43c8351a5d8e7124429e538ad7d687abc" },
+      "reference": {
+        "title": "2Q: A low overhead high-performance buffer management replacement algorithm",
+        "url": "https://www.semanticscholar.org/paper/2Q%3A-A-Low-Overhead-High-Performance-Buffer-Johnson-Shasha/5fa357b43c8351a5d8e7124429e538ad7d687abc"
+      },
       "quiz": {
         "question": "In 2Q, what does an item have to do to get into the main cache?",
         "options": [
@@ -69,7 +76,10 @@
       ],
       "example": "Items `a` and `b` have been read 7 times, `c` 18 times. Reading `a` moves it from bucket 7 to bucket 8 (created on the spot). When the cache is full, the item to evict is whatever sits in the lowest bucket, found instantly at the front of the list.",
       "misconception": "\"LFU is always smarter than LRU.\" Plain LFU never forgets: something that was hugely popular last month keeps its high count and can never be evicted. Real LFU caches (Redis's, for example) make counts slowly decay over time.",
-      "reference": { "title": "An O(1) algorithm for implementing the LFU cache eviction scheme", "url": "http://dhruvbird.com/lfu.pdf" },
+      "reference": {
+        "title": "An O(1) algorithm for implementing the LFU cache eviction scheme",
+        "url": "http://dhruvbird.com/lfu.pdf"
+      },
       "quiz": {
         "question": "What makes O(1) LFU possible?",
         "options": [
@@ -120,10 +130,18 @@
       ],
       "example": "Limit: 5 requests per second for user 241531. Counters: {second 100: 3, second 101: 2}. At second 101.5, the window holds about 5 requests, so this one is rejected. For a 1-hour window, counting per minute means adding up 60 counters per request instead of 3,600.",
       "misconception": "\"A simple counter that resets every minute is good enough.\" A **fixed window** lets a user send the full limit at 0:59 and again at 1:00: double the limit in 2 seconds. Sliding windows close that gap.",
-      "reference": { "title": "Building a sliding window rate limiter with Redis", "url": "https://engagor.github.io/blog/2017/05/02/sliding-window-rate-limiter-redis/" },
+      "reference": {
+        "title": "Building a sliding window rate limiter with Redis",
+        "url": "https://engagor.github.io/blog/2017/05/02/sliding-window-rate-limiter-redis/"
+      },
       "quiz": {
         "question": "A limit of 100 requests per minute uses a counter that resets on the minute. How many requests can a user squeeze into 2 seconds?",
-        "options": ["200", "100", "50", "101"],
+        "options": [
+          "200",
+          "100",
+          "50",
+          "101"
+        ],
         "answer": 0,
         "explanation": "100 at 0:59 and another 100 at 1:00 both pass. A sliding window would count both against the same last-60-seconds limit."
       }

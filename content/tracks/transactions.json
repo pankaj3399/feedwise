@@ -1,5 +1,6 @@
 {
   "id": "transactions",
+  "order": 2,
   "title": "Transactions: how databases keep data correct",
   "summary": "What ACID really promises, one letter at a time, and the deadlocks you get when many transactions run at once.",
   "category": "distributed-systems",
@@ -17,7 +18,10 @@
       ],
       "example": "Asha has ₹1,000, Ben has ₹200. Step 1 sets Asha to 500. Then the power goes out. Without atomicity, Asha has 500, Ben still has 200, and ₹500 is gone. With atomicity, on restart the database sees an unfinished transaction and puts Asha back to 1,000.",
       "misconception": "\"Atomic means other people can't see my changes halfway through.\" That's a different promise, isolation (two cards ahead). Atomicity is only about failures: a transaction never ends up half done.",
-      "reference": { "title": "Atomicity", "url": "https://en.wikipedia.org/wiki/Atomicity_(database_systems)" },
+      "reference": {
+        "title": "Atomicity",
+        "url": "https://en.wikipedia.org/wiki/Atomicity_(database_systems)"
+      },
       "quiz": {
         "question": "A transaction moves stock from warehouse A to warehouse B. The server crashes after A is reduced. What does atomicity guarantee on restart?",
         "options": [
@@ -43,7 +47,10 @@
       ],
       "example": "With a rule `CHECK (balance >= 0)`, a payment of ₹700 from an account holding ₹500 is rejected by the database itself, even if the app code forgot to check. Without the rule, the database happily stores -200.",
       "misconception": "The word \"consistency\" means two different things. In ACID it means \"the data follows your rules\". In replication (the replication track), it means \"all the copies agree\". A database can be strong at one and weak at the other.",
-      "reference": { "title": "Check constraints", "url": "https://en.wikipedia.org/wiki/Check_constraint" },
+      "reference": {
+        "title": "Check constraints",
+        "url": "https://en.wikipedia.org/wiki/Check_constraint"
+      },
       "quiz": {
         "question": "Your app checks \"balance ≥ 0\" in code, but the database has no such rule. A bug skips the check. What does ACID consistency do?",
         "options": [
@@ -69,7 +76,10 @@
       ],
       "example": "Two booking requests both run `SELECT count(*) FROM bookings WHERE flight = 42`, both get 129, and both insert a booking. Now there are 131. Fixes: lock the flight row first (`SELECT ... FOR UPDATE`), add a database rule that makes seat 14C unique per flight, or run at Serializable so one of the two is rejected.",
       "misconception": "\"My database is ACID, so this can't happen.\" Most databases default to a looser level (Read Committed in PostgreSQL, Repeatable Read in MySQL), and \"read, then decide, then write\" can still double-book at those levels. You have to ask for the protection.",
-      "reference": { "title": "Isolation - Wikipedia", "url": "https://en.wikipedia.org/wiki/Isolation_(database_systems)" },
+      "reference": {
+        "title": "Isolation - Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/Isolation_(database_systems)"
+      },
       "quiz": {
         "question": "At the default isolation level, two requests both count 129 bookings and both insert one. Which fix stops the 131st booking?",
         "options": [
@@ -96,7 +106,10 @@
       "how": "When one transaction touches several databases, they must all commit or all cancel. **Two-phase commit** does this: a coordinator first asks everyone \"are you ready?\" (prepare), and only if all say yes does it tell them \"commit\".",
       "example": "You place an order at 10:00:00.000. The database adds it to the log on disk and says \"done\" at 10:00:00.004. The power fails at 10:00:00.100, before the orders table itself was updated. On restart, the database replays the log and your order is there.",
       "misconception": "\"Done always means it's safely on disk.\" Only if the log was really forced to disk. Settings like PostgreSQL's `synchronous_commit = off` or MySQL's `innodb_flush_log_at_trx_commit = 2` say \"done\" a little earlier for speed, and accept losing the last moment of transactions in a crash. Remember too that a single disk dying needs the copies from the replication track.",
-      "reference": { "title": "Two-phase commit protocol", "url": "https://en.wikipedia.org/wiki/Two-phase_commit_protocol" },
+      "reference": {
+        "title": "Two-phase commit protocol",
+        "url": "https://en.wikipedia.org/wiki/Two-phase_commit_protocol"
+      },
       "quiz": {
         "question": "Why does a database write each change to a log before saying \"done\", instead of updating the table on disk straight away?",
         "options": [

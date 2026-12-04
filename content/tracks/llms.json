@@ -1,5 +1,6 @@
 {
   "id": "llms",
+  "order": 12,
   "title": "How LLMs work, and how to build with them",
   "summary": "From \"guess the next word\" to attention, the KV cache, embeddings and RAG: what's really happening when you call a language model, and what breaks in production.",
   "category": "ai-systems",
@@ -17,7 +18,10 @@
       ],
       "example": "Ask \"What's 2 + 2?\" a hundred times and you get \"4\" every time; nearly all the probability sits on that token. Ask for \"a name for a coffee shop\" and each run differs, because many tokens are plausible. At temperature 0.2 you'd mostly get the same top pick; at 1.5 you'd get stranger ones.",
       "misconception": "\"The model looks facts up.\" It has no database of facts, only learned statistics of what text tends to follow what. A made-up citation is just a plausible-looking continuation, which is why specific numbers, names and URLs need checking.",
-      "reference": { "title": "language model", "url": "https://en.wikipedia.org/wiki/Large_language_model" },
+      "reference": {
+        "title": "language model",
+        "url": "https://en.wikipedia.org/wiki/Large_language_model"
+      },
       "quiz": {
         "question": "Why can the same prompt give different answers on different runs?",
         "options": [
@@ -43,7 +47,10 @@
       ],
       "example": "Turn 1 sends 500 tokens. By turn 20 each call might send 15,000 tokens, because all 19 earlier exchanges ride along. Starting the assistant's reply with `{` in the request is a cheap way to make the model continue in JSON.",
       "misconception": "\"The system prompt is a security boundary.\" It's just text the model was trained to weight heavily. A user's message can still talk the model out of it (prompt injection), so anything that matters must be checked in code, not just requested in the prompt.",
-      "reference": { "title": "Instruction-following models", "url": "https://openai.com/index/instruction-following/" },
+      "reference": {
+        "title": "Instruction-following models",
+        "url": "https://openai.com/index/instruction-following/"
+      },
       "quiz": {
         "question": "In turn 10 of a chat, what does the app send to the model?",
         "options": [
@@ -69,7 +76,10 @@
       ],
       "example": "For \"it\", the query might match \"mat\"'s key strongly (weight 0.7), \"cat\" weakly (0.2) and the rest barely (0.1 in total). So \"it\"'s new vector is mostly mat-information. A small model with 768-wide vectors might use 12 heads of 64 each.",
       "misconception": "\"Query, key and value are just the same vector three times.\" They come from three different learned matrices. Keeping them separate lets the model learn how to ask, how to be found, and what to share independently.",
-      "reference": { "title": "transformer architecture introduced in 2017", "url": "https://arxiv.org/abs/1706.03762" },
+      "reference": {
+        "title": "transformer architecture introduced in 2017",
+        "url": "https://arxiv.org/abs/1706.03762"
+      },
       "quiz": {
         "question": "In attention, what decides how much token A takes from token B?",
         "options": [
@@ -95,7 +105,10 @@
       ],
       "example": "Paste a 20-page document and ask a question: the pause before the first word is prefill chewing through all those tokens. Then words stream at a steady rate (decode). A 7B model needs 14 GB at 16-bit precision but only 3.5 GB at 4-bit, which is how it fits on a laptop.",
       "misconception": "\"Slow generation means the GPU isn't powerful enough.\" During decode, the GPU's maths units mostly sit waiting for memory. Smaller numbers (quantization), a smaller KV cache, or batching more users together usually help more than raw compute.",
-      "reference": { "title": "transformer architecture", "url": "https://arxiv.org/abs/1706.03762" },
+      "reference": {
+        "title": "transformer architecture",
+        "url": "https://arxiv.org/abs/1706.03762"
+      },
       "quiz": {
         "question": "What does the KV cache store?",
         "options": [
@@ -121,7 +134,10 @@
       ],
       "example": "A pricing table flattened to `\"Product A EMEA 4.2M 12% Product B APAC 3.1M -3%\"` embeds as noise, so no question about EMEA revenue finds it. Rewritten as \"Product: A, Region: EMEA, Revenue: 4.2M, Growth: 12%\" per row, it's retrieved correctly.",
       "misconception": "\"Pick the top model on the leaderboard and retrieval will be good.\" Chunking, adding keyword search (hybrid) and reranking often matter more. Measure on 100–200 real questions from your own domain before deciding.",
-      "reference": { "title": "MTEB Leaderboard", "url": "https://huggingface.co/spaces/mteb/leaderboard" },
+      "reference": {
+        "title": "MTEB Leaderboard",
+        "url": "https://huggingface.co/spaces/mteb/leaderboard"
+      },
       "quiz": {
         "question": "You switch to a better embedding model. What must you do with the stored vectors?",
         "options": [
@@ -147,7 +163,10 @@
       ],
       "example": "Inner 90% of a cube along each side: in 1D that's 90% of the space; in 10D it's 0.9^10 ≈ 35%; in 100D, 0.9^100 ≈ 0.003%. Almost everything is near the boundary. A vector index where a few hundred documents answer 90% of queries is showing hubness.",
       "misconception": "\"Adding more features always gives the model more to work with.\" With a fixed amount of data, accuracy rises, peaks, then falls as you add features. Beyond that point, extra dimensions add noise and emptiness, not information.",
-      "reference": { "title": "“When is ‘Nearest Neighbor’ Meaningful?”", "url": "https://link.springer.com/chapter/10.1007/3-540-49257-7_15" },
+      "reference": {
+        "title": "“When is ‘Nearest Neighbor’ Meaningful?”",
+        "url": "https://link.springer.com/chapter/10.1007/3-540-49257-7_15"
+      },
       "quiz": {
         "question": "What happens to distances between random points as dimensions grow very large?",
         "options": [
@@ -173,7 +192,10 @@
       ],
       "example": "With m = 8 and 256 shapes each, the 8 codebooks hold just 2,048 shapes but can describe 256^8 ≈ 18 quintillion different vectors. 10 million 1,536-number OpenAI embeddings shrink from about 61 GB to under 0.5 GB, fitting easily in RAM.",
       "misconception": "\"Compression means reducing the number of dimensions.\" PQ keeps every dimension. It replaces groups of numbers with the closest of a few hundred learned patterns, which preserves the overall shape of the space.",
-      "reference": { "title": "paper", "url": "https://inria.hal.science/inria-00514462v2/document" },
+      "reference": {
+        "title": "paper",
+        "url": "https://inria.hal.science/inria-00514462v2/document"
+      },
       "quiz": {
         "question": "With PQ, how is a stored vector's distance to a query computed?",
         "options": [
@@ -199,7 +221,10 @@
       ],
       "example": "A refund policy changes from 30 to 14 days. The new text is indexed, but the old chunks were never deleted, so the bot quotes \"30 days\" with full confidence. The trace shows the top chunk came from the old policy document: an indexing bug, not a model problem.",
       "misconception": "\"Wrong answers mean the LLM is hallucinating.\" Often the model reasoned faithfully over the wrong context. Only chunk-level tracing tells you whether to fix retrieval, chunking or generation.",
-      "reference": { "title": "RAG", "url": "https://arxiv.org/abs/2005.11401" },
+      "reference": {
+        "title": "RAG",
+        "url": "https://arxiv.org/abs/2005.11401"
+      },
       "quiz": {
         "question": "A reindex of 10,000 documents crashes at document 6,000. What pattern stops users from seeing a half-updated index?",
         "options": [
@@ -225,7 +250,10 @@
       ],
       "example": "Two prompt versions both get \"4\" from a plain judge. With G-Eval they score 4.12 and 4.38 averaged over 200 examples, so you can see that version B is better. Checking 20 of them against human ratings tells you whether to trust the judge.",
       "misconception": "\"Any capable model makes a fair judge.\" Judges favour text from their own model family and longer answers. Use a judge from a different family, tell it not to reward length, and use a simple parser or classifier for yes/no checks like \"is this valid JSON?\".",
-      "reference": { "title": "2023 paper", "url": "https://arxiv.org/abs/2303.16634" },
+      "reference": {
+        "title": "2023 paper",
+        "url": "https://arxiv.org/abs/2303.16634"
+      },
       "quiz": {
         "question": "Why does G-Eval average over the judge's score probabilities instead of using the printed digit?",
         "options": [
@@ -251,7 +279,10 @@
       ],
       "example": "Results on 500 new incidents: the tuned 3B model succeeded 93% of the time, Gemini 2.5 Pro with the full prompt 92%, the untuned 3B model with the full prompt 20%. Input tokens fell from 5,200 to 450 per incident, and cost from $1.85 to $0.22 per 1,000.",
       "misconception": "\"Fine-tuning is always better than prompting.\" A prompt can be changed in a minute; baked-in weights need new data and retraining whenever the procedure changes. It pays off for stable, high-volume workflows.",
-      "reference": { "title": "QLoRA", "url": "https://arxiv.org/abs/2305.14314" },
+      "reference": {
+        "title": "QLoRA",
+        "url": "https://arxiv.org/abs/2305.14314"
+      },
       "quiz": {
         "question": "Why were tool outputs masked out of the training loss?",
         "options": [
@@ -277,7 +308,10 @@
       ],
       "example": "After building the index, `keyword_filter` and `retrieve` both depend only on it, so they run at the same time; `merge_context` waits for both. If someone adds \"summarize depends on critic, critic depends on summarize\", the sort fails at startup with a clear error instead of hanging at 2 a.m.",
       "misconception": "\"Parallel steps make the pipeline as fast as its fastest step.\" A step that waits on ten others starts only when the slowest finishes. The longest chain of dependent steps (the critical path) sets the total time.",
-      "reference": { "title": "Topological sort", "url": "https://en.wikipedia.org/wiki/Topological_sorting" },
+      "reference": {
+        "title": "Topological sort",
+        "url": "https://en.wikipedia.org/wiki/Topological_sorting"
+      },
       "quiz": {
         "question": "A topological sort can't place all the steps. What does that tell you?",
         "options": [

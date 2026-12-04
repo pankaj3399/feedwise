@@ -1,5 +1,6 @@
 {
   "id": "scaling",
+  "order": 4,
   "title": "Scaling out: splitting data across machines",
   "summary": "When one machine isn't enough: how data is split up, how keys find their machine, what breaks when you add machines, and why big systems accept slightly stale data.",
   "category": "distributed-systems",

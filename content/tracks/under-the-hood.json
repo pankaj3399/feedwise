@@ -1,5 +1,6 @@
 {
   "id": "under-the-hood",
+  "order": 7,
   "title": "Under the hood: CPUs, processes & networks",
   "summary": "What the hardware, the operating system and the network are really doing under your code, and the tricks that make them fast.",
   "category": "systems-internals",
@@ -17,7 +18,10 @@
       ],
       "example": "A 4,000 × 4,000 grid of 4-byte numbers is stored row by row. Setting every cell row by row uses all 16 numbers in each 64-byte line. Going column by column jumps 16,000 bytes each step, so it uses 1 number per line fetched and throws away 15. Same loop, same count, several times slower. Redis keeps its list of eviction candidates in a plain array instead of a linked list for this reason.",
       "misconception": "\"A linked list and an array are equally fast to walk, both are O(n).\" Array items sit side by side in memory; list nodes are scattered, so each step can be a cache miss. A linear scan of an array often beats a \"smarter\" structure that chases pointers.",
-      "reference": { "title": "src/evict.c", "url": "https://github.com/redis/redis/blob/unstable/src/evict.c" },
+      "reference": {
+        "title": "src/evict.c",
+        "url": "https://github.com/redis/redis/blob/unstable/src/evict.c"
+      },
       "quiz": {
         "question": "A grid is stored row by row. Why is visiting it column by column so much slower?",
         "options": [
@@ -43,7 +47,10 @@
       ],
       "example": "Redis saves a snapshot of a 20 GB dataset by forking. The child writes the snapshot to disk while the parent keeps serving requests. Only the pages the parent changes during those minutes get copied, often a few GB rather than 20. Trees work the same way: change one node and copy only the path from it to the root; everything else stays shared.",
       "misconception": "\"Copy-on-write is free.\" If most of the data gets changed soon after the copy, you pay for the copies anyway, plus the bookkeeping. On a write-heavy workload, a Redis fork can nearly double memory use.",
-      "reference": { "title": "fork-exec", "url": "https://en.wikipedia.org/wiki/Fork%E2%80%93exec" },
+      "reference": {
+        "title": "fork-exec",
+        "url": "https://en.wikipedia.org/wiki/Fork%E2%80%93exec"
+      },
       "quiz": {
         "question": "A 10 GB process forks a child that immediately runs a different program. How much memory gets copied?",
         "options": [
@@ -69,7 +76,10 @@
       ],
       "example": "With no limit, a fork bomb hits tens of thousands of processes and the machine stops responding to the keyboard. With `ulimit -u 200` for the sandbox user, it stops at 200 processes; that user's code fails, and everyone else's keeps running.",
       "misconception": "\"A time limit protects my code runner.\" A time limit stops one long-running program, but a fork bomb does its damage in the first second. You need a process limit (and memory limits) as well.",
-      "reference": { "title": "Fork Bomb", "url": "https://en.wikipedia.org/wiki/Fork_bomb" },
+      "reference": {
+        "title": "Fork Bomb",
+        "url": "https://en.wikipedia.org/wiki/Fork_bomb"
+      },
       "quiz": {
         "question": "What actually stops a fork bomb from taking down a shared machine?",
         "options": [
@@ -95,7 +105,10 @@
       ],
       "example": "A web server puts incoming jobs into a channel of size 100, read by 8 workers. During a spike, the channel fills and new submissions wait a moment, so the server slows down but survives. With an unlimited queue, the same spike would queue millions of jobs, use up memory, and crash the process.",
       "misconception": "\"A bigger queue is always safer.\" A huge queue hides the problem: requests wait longer and longer, and memory grows until it fails. A bounded queue turns overload into a visible slowdown you can measure and react to.",
-      "reference": { "title": "channels", "url": "https://go.dev/tour/concurrency/2" },
+      "reference": {
+        "title": "channels",
+        "url": "https://go.dev/tour/concurrency/2"
+      },
       "quiz": {
         "question": "Workers can't keep up with incoming jobs. What does a bounded blocking queue do?",
         "options": [
@@ -121,7 +134,10 @@
       ],
       "example": "A test runner has jobs for devices A, B and A again. Connecting to a device takes 30 seconds; running a test takes 2. In plain order: A, B, A means 3 connections, 96 seconds. Grouped: A, A, B means 2 connections, 66 seconds. With constant traffic for A, though, a lone job for device C could wait indefinitely unless you cap group size.",
       "misconception": "\"Batching similar work is always better.\" It improves total throughput but can make individual waits unfair and unpredictable. Most real schedulers limit how big a group can grow, or how long anything may wait.",
-      "reference": { "title": "Polling with batch service", "url": "https://pure.tue.nl/ws/files/2152975/632939.pdf" },
+      "reference": {
+        "title": "Polling with batch service",
+        "url": "https://pure.tue.nl/ws/files/2152975/632939.pdf"
+      },
       "quiz": {
         "question": "What is the main risk of letting tasks join their \"friends\" in the queue?",
         "options": [
@@ -147,7 +163,10 @@
       ],
       "example": "`log(\"order %d filled at %f\", id, price)`: instead of building the string \"order 98231 filled at 1834.50\", NanoLog stores the statement's ID, the integer 98231 in 3 bytes, and the 8-byte double, about a dozen bytes. The text is only built when someone reads the log.",
       "misconception": "\"Logging is cheap, it's just a print.\" Formatting, locking and I/O can cost microseconds per call, which is thousands of times more than the work being logged in fast code paths. Where you log in a hot loop, the logger can be your bottleneck.",
-      "reference": { "title": "shared-nothing", "url": "https://en.wikipedia.org/wiki/Shared-nothing_architecture" },
+      "reference": {
+        "title": "shared-nothing",
+        "url": "https://en.wikipedia.org/wiki/Shared-nothing_architecture"
+      },
       "quiz": {
         "question": "Which choice does the most to make NanoLog fast at runtime?",
         "options": [
@@ -173,7 +192,10 @@
       ],
       "example": "`nc localhost 3000`, then type `GET /hello?name=Asha HTTP/1.1`, `Host: localhost`, and an empty line. The server replies with `HTTP/1.1 200 OK`, a few headers, and `Hello, Asha!`. A POST adds `Content-Type` and `Content-Length` headers and puts the data after the blank line.",
       "misconception": "\"HTTP is always readable text.\" That's true for HTTP/1.1. HTTP/2 (which gRPC uses, two cards ahead) sends binary frames, so you can't type it by hand or read it in a plain network capture.",
-      "reference": { "title": "HTTP/1.1: HTTP Message", "url": "https://www.w3.org/Protocols/rfc2616/rfc2616-sec4.html" },
+      "reference": {
+        "title": "HTTP/1.1: HTTP Message",
+        "url": "https://www.w3.org/Protocols/rfc2616/rfc2616-sec4.html"
+      },
       "quiz": {
         "question": "In an HTTP/1.1 request, what separates the headers from the body?",
         "options": [
@@ -199,7 +221,10 @@
       ],
       "example": "Looking up `example.com`'s address: about 60 bytes out, 100 back, over UDP, in a few milliseconds. Fetching a domain's TXT records with long SPF and DKIM entries returns 2,000 bytes: the UDP reply comes back truncated, the client reconnects over TCP, and the lookup takes about twice as long.",
       "misconception": "\"DNS only uses UDP, so the firewall only needs UDP port 53.\" Blocking TCP 53 works fine for small answers and then silently breaks the big ones, like DNSSEC-signed domains or mail authentication records.",
-      "reference": { "title": "EDNS0 Extension", "url": "https://datatracker.ietf.org/doc/html/rfc6891" },
+      "reference": {
+        "title": "EDNS0 Extension",
+        "url": "https://datatracker.ietf.org/doc/html/rfc6891"
+      },
       "quiz": {
         "question": "A DNS reply comes back over UDP with the TC (truncated) flag set. What happens next?",
         "options": [
@@ -225,7 +250,10 @@
       ],
       "example": "Ten services each calling the other nine: with HTTP/1.1 pools of 6 connections, that's 10 × 9 × 6 = 540 connections. With HTTP/2's 1–2 per pair, it's about 180, and a slow reply from service B no longer delays faster replies from C and D on the same connection.",
       "misconception": "\"HTTP/2 completely removes head-of-line blocking.\" It removes it between requests, but everything still rides on one TCP connection: a single lost packet stalls every stream until it's resent. HTTP/3 moves to QUIC over UDP partly to fix this.",
-      "reference": { "title": "head-of-line blocking problem", "url": "https://en.wikipedia.org/wiki/Head-of-line_blocking" },
+      "reference": {
+        "title": "head-of-line blocking problem",
+        "url": "https://en.wikipedia.org/wiki/Head-of-line_blocking"
+      },
       "quiz": {
         "question": "What does HTTP/2 multiplexing let gRPC do that HTTP/1.1 can't?",
         "options": [
@@ -251,7 +279,10 @@
       ],
       "example": "About 80% of newly uploaded Lambda functions contain zero blocks Lambda hasn't already stored, because they share base images. The 4-of-5 erasure code stores 25% extra data, compared with 200% extra for keeping 3 full copies, and by ignoring the slowest piece it cuts the slowest-case read times.",
       "misconception": "\"Encrypted data can't be deduplicated.\" With normal encryption that's true. Convergent encryption makes it possible, at a small cost: anyone holding the same content can tell it's stored. Lambda mixes in a rotating salt to limit that.",
-      "reference": { "title": "Slacker", "url": "https://www.usenix.org/conference/fast16/technical-sessions/presentation/harter" },
+      "reference": {
+        "title": "Slacker",
+        "url": "https://www.usenix.org/conference/fast16/technical-sessions/presentation/harter"
+      },
       "quiz": {
         "question": "Why does Lambda store cached blocks as 5 pieces where any 4 can rebuild the data?",
         "options": [

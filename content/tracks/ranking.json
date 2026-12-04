@@ -1,5 +1,6 @@
 {
   "id": "ranking",
+  "order": 9,
   "title": "Ranking, scoring & spotting the odd one out",
   "summary": "How search engines decide which page is most relevant, how to rank things by star ratings fairly, and how to spot unusual data automatically.",
   "category": "algorithms-and-data-structures",

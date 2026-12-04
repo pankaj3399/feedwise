@@ -59,7 +59,9 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
 
-    if ("serviceWorker" in navigator) {
+    // Only in production: dev chunk URLs are not content-hashed, so the worker's
+    // cache-first asset rule would keep serving stale code after every edit.
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
       navigator.serviceWorker.register("/sw.js").catch(() => {
         /* service worker is a progressive enhancement */
       });

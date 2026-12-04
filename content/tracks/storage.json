@@ -1,5 +1,6 @@
 {
   "id": "storage",
+  "order": 3,
   "title": "Storage & queries: how databases store and find data",
   "summary": "What happens under a write and a read: logs, in-memory indexes, LSM trees, joins and pagination, and the trade-offs that tie them together.",
   "category": "distributed-systems",
@@ -17,7 +18,10 @@
       ],
       "example": "A table with 4 indexes: a single-row insert writes the row plus 4 index entries, so 5 writes for 1 row (**write amplification** of 5). In exchange, a lookup by any of those columns reads a few index pages instead of scanning millions of rows.",
       "misconception": "\"Adding an index is free speed.\" It speeds up the reads it serves, but slows down every insert and update on that table and uses disk. Indexes you never query are pure cost.",
-      "reference": { "title": "Designing Access Methods: The RUM Conjecture", "url": "https://stratos.seas.harvard.edu/files/stratos/files/rum.pdf" },
+      "reference": {
+        "title": "Designing Access Methods: The RUM Conjecture",
+        "url": "https://stratos.seas.harvard.edu/files/stratos/files/rum.pdf"
+      },
       "quiz": {
         "question": "An app's writes have slowed down since someone added six new indexes. What does the RUM idea say happened?",
         "options": [
@@ -43,7 +47,10 @@
       ],
       "example": "Setting `user:42` three times appends three entries; KeyDir points only at the third. Deleting it appends a special \"tombstone\" entry and removes it from KeyDir. A merge later drops all four entries from disk. With 100 million keys of about 40 bytes each, the KeyDir alone needs several GB of RAM, so you split keys across machines.",
       "misconception": "\"An append-only log must make reads slow, since you'd have to scan it.\" Not with an in-memory index: the index remembers exactly where each key's latest value lives, so a read is still one disk access.",
-      "reference": { "title": "Bitcask Paper", "url": "https://riak.com/assets/bitcask-intro.pdf" },
+      "reference": {
+        "title": "Bitcask Paper",
+        "url": "https://riak.com/assets/bitcask-intro.pdf"
+      },
       "quiz": {
         "question": "What is Bitcask's main limit as the number of keys grows?",
         "options": [
@@ -69,7 +76,10 @@
       ],
       "example": "On a single Cassandra node, writes typically take 1–3 ms at the slowest 1% even at 10,000–50,000 writes a second, because none of them read from disk. A read of one row may check the memtable plus 3 or 4 SSTables and merge what it finds, keeping the newest timestamp.",
       "misconception": "\"An update changes the old row.\" In Cassandra nothing is changed in place: an update writes a newer version with a later timestamp, and a delete writes a marker (a tombstone). Old versions disappear only when compaction runs.",
-      "reference": { "title": "SSTable", "url": "https://www.scylladb.com/glossary/sstable/" },
+      "reference": {
+        "title": "SSTable",
+        "url": "https://www.scylladb.com/glossary/sstable/"
+      },
       "quiz": {
         "question": "Why are writes in an LSM-tree database like Cassandra so fast?",
         "options": [
@@ -170,7 +180,10 @@
       ],
       "example": "PostgreSQL shows this in `EXPLAIN ANALYZE` as a hash join with `Batches: 8`. Any value above 1 means the build side spilled to disk. Giving the query more memory (`work_mem`) can bring it back to 1 batch. For broadcast: sending a 10 MB table to 100 machines is 1 GB of traffic, cheap next to moving a 5 TB table; sending a 10 GB table to 1,000 machines is 10 TB.",
       "misconception": "\"A hash join is a hash join.\" The same plan can run entirely in memory or spill to disk, depending on data size and memory settings, with very different speed. Check the batch count, not just the plan name.",
-      "reference": { "title": "Apache Spark", "url": "https://spark.apache.org/" },
+      "reference": {
+        "title": "Apache Spark",
+        "url": "https://spark.apache.org/"
+      },
       "quiz": {
         "question": "In `EXPLAIN ANALYZE`, a PostgreSQL hash join shows `Batches: 16`. What does that tell you?",
         "options": [
@@ -196,7 +209,10 @@
       ],
       "example": "With 15 categories, the naive way runs 1 query for the categories plus 15 more for their sub-categories: 16 round trips. The window-function query returns all 15 × 10 rows in one. Similarly, a breadcrumb like \"Software Engineering > Programming Languages > Python\" can come from one query joining the table to itself 3 times, instead of 3 separate lookups.",
       "misconception": "\"`LIMIT 10` gives the top 10 per category.\" `LIMIT` cuts the whole result, so you'd get 10 rows in total. Per-group limits need `PARTITION BY`.",
-      "reference": { "title": "ROW_NUMBER", "url": "https://dev.mysql.com/doc/refman/8.0/en/window-function-descriptions.html#function_row-number" },
+      "reference": {
+        "title": "ROW_NUMBER",
+        "url": "https://dev.mysql.com/doc/refman/8.0/en/window-function-descriptions.html#function_row-number"
+      },
       "quiz": {
         "question": "You want the 3 most-liked posts from each of 20 forums, in one query. What does the job?",
         "options": [
@@ -222,7 +238,10 @@
       ],
       "example": "`FROM orders |> WHERE status = 'paid' |> AGGREGATE SUM(amount) AS total GROUP BY customer_id |> WHERE total > 1000`. In standard SQL the last filter would have to be a `HAVING`. Here it's just another `WHERE`, applied after the step before it.",
       "misconception": "\"The order I write SQL in is the order it runs.\" It isn't, which is why you can't use a `SELECT` alias inside `WHERE` in standard SQL: `WHERE` runs before `SELECT` has named anything.",
-      "reference": { "title": "Paper Notes - SQL Has Problems. We Can Fix Them Pipe Syntax In SQL", "url": "https://drive.google.com/file/d/1hmtVJJ5Lud3Z1GebHqZGW1V-8Oe0g3lN/view?usp=drive_link" },
+      "reference": {
+        "title": "Paper Notes - SQL Has Problems. We Can Fix Them Pipe Syntax In SQL",
+        "url": "https://drive.google.com/file/d/1hmtVJJ5Lud3Z1GebHqZGW1V-8Oe0g3lN/view?usp=drive_link"
+      },
       "quiz": {
         "question": "Why does standard SQL reject `SELECT price * 2 AS doubled FROM items WHERE doubled > 10`?",
         "options": [
